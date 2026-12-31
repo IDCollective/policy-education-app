@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Your own rep's bills</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&family=Courier+Prime:wght@400;700&family=Gochi+Hand&display=swap">
+<style>
+body{margin:0}
+a{color:#2D6A2F}a:hover{color:#1E4A20}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:4px solid #E87722;outline-offset:3px}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FAF9F7; color: #1D2A1F; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif">
+<svg aria-hidden="true" width="390" height="844" viewBox="0 0 390 844" style="position: absolute; left: 0; top: 0">
+<filter id="w-rpb" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".016" numOctaves="4" seed="71" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="80" result="d"/><feGaussianBlur in="d" stdDeviation="3"/></filter>
+<g filter="url(#w-rpb)"><ellipse cx="340" cy="170" rx="130" ry="130" fill="#8CC63E" opacity="0.3"/><ellipse cx="40" cy="470" rx="150" ry="160" fill="#CFE3D8" opacity="1"/></g>
+</svg>
+<h1 style="position: absolute; left: 24px; right: 22px; top: 24px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 44px; line-height: .98; color: #1E4A20">Rep. [Name]'s AI bills</h1>
+<p style="position: absolute; left: 24px; top: 74px; margin: 0; font-size: 18px">{{ help }}</p>
+<div style="position: absolute; left: 20px; right: 20px; top: 118px; display: flex; flex-direction: column; gap: 17px">
+<sc-for list="{{ bills }}" as="b" hint-placeholder-count="3">
+<div style="position: relative; border-bottom: 2px solid #1E4A20"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 40 40" style="position: absolute; left: 2px; top: 13px; pointer-events: none"><path d="M21 4 C 9 3, 3 12, 4 21 C 5 32, 14 37, 23 35 C 33 33, 38 24, 35 14 C 32 6, 24 3, 15 6" fill="#FFFFFF" stroke="#1E4A20" stroke-width="3.5" stroke-linecap="round"/></svg><sc-if value="{{ b.on }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="44" height="41" viewBox="0 0 52 48" style="position: absolute; left: 0; top: 6px; pointer-events: none"><path d="M10 28 L21 39 L47 6" fill="none" stroke="#E87722" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></sc-if>
+<button type="button" aria-pressed="{{ b.on }}" onClick="{{ b.pick }}" style="display: block; width: 100%; box-sizing: border-box; padding: 15px 4px 4px 47px; border: 0; background: transparent; text-align: left; cursor: pointer; color: #1D2A1F">
+<span style="display: block; font-family: 'Gochi Hand', cursive; font-size: 23px; line-height: 1.05">{{ b.id }}</span>
+<span style="display: block; margin-top: 4px; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; font-size: 17px; line-height: 1.28">{{ b.line }}</span>
+</button>
+<div style="display: flex; justify-content: space-between; gap: 10px; padding: 0 4px 6px; font-size: 16px">
+<a href="https://capitol.texas.gov/" target="_blank" rel="noopener" style="position: absolute; right: 0; top: 0; padding: 17px 4px 8px 10px; color: #1E4A20">Full bill</a>
+<a href="Bill.dc.html" style="padding: 9px 0; color: #1E4A20">Plain words</a>
+<a href="#feedback" style="padding: 9px 0; color: #1E4A20">This doesn't match how I read it</a>
+</div>
+</div>
+</sc-for>
+</div>
+<div style="position: absolute; left: 24px; right: 24px; bottom: 22px; display: flex; flex-direction: column; gap: 10px; text-align: center"><sc-if value="{{ waiting }}" hint-placeholder-val="{{ true }}"><button type="button" disabled style="display: block; width: 100%; margin: 0; border: 0; background: #CFE3D8; color: #1D2A1F; padding: 13px 0 15px; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; text-align: center; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Next</button></sc-if><sc-if value="{{ ready }}" hint-placeholder-val="{{ false }}"><a href="Set.dc.html" style="display: block; background: #2D6A2F; color: #FAF9F7; text-decoration: none; padding: 13px 0 15px; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; text-align: center; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Next</a></sc-if></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { on: [], who: -1, full: false }; }
+renderVals() {
+const B = [
+['HB [####], data centers', 'Big data centers report their power and water use'],
+['HB [####], data centers', 'Who pays for new power lines'],
+['HB [####], education', 'Schools teach students how to use AI']
+];
+const { on, who, full } = this.state;
+const bills = B.map(([id, line], i) => ({ id, line, on: on.includes(i), 
+pick: () => this.setState((s) => s.on.includes(i) ? { on: s.on.filter((x) => x !== i), full: false, who: -1 } : (s.on.length < 2 ? { on: [...s.on, i], full: false } : { full: true })) }));
+const people = [['Rep. [Name]', 'Author'], ['Rep. [Name]', 'Coauthor']].map(([name, role], i) => ({ name, role, on: who === i, bg: who === i ? '#8CC63E' : '#FFFFFF', pick: () => this.setState({ who: i }) }));
+const ready = on.length > 0;
+return { bills, people, some: on.length > 0, ready, waiting: !ready, help: full ? "That's 2. Tap one off to swap it." : 'Pick 1 or 2 bills' };
+}
+}
+</script>
+</body>
+</html>

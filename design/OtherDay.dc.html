@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Your topic is not on that date</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&family=Courier+Prime:wght@400;700&family=Gochi+Hand&display=swap">
+<style>
+body{margin:0}
+a{color:#2D6A2F}a:hover{color:#1E4A20}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:4px solid #E87722;outline-offset:3px}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FAF9F7; color: #1D2A1F; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif">
+<svg aria-hidden="true" width="390" height="844" viewBox="0 0 390 844" style="position: absolute; left: 0; top: 0">
+<filter id="w-oth" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".016" numOctaves="4" seed="66" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="80" result="d"/><feGaussianBlur in="d" stdDeviation="3"/></filter>
+<g filter="url(#w-oth)"><ellipse cx="60" cy="200" rx="150" ry="110" fill="#CFE3D8" opacity="1"/><ellipse cx="340" cy="640" rx="130" ry="140" fill="#8CC63E" opacity="0.32"/></g>
+</svg>
+<h1 style="position: absolute; left: 24px; right: 22px; top: 28px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 45px; line-height: .98; color: #1E4A20">Data centers isn't on the agenda for Jan 29</h1>
+<p style="position: absolute; left: 24px; right: 24px; top: 176px; margin: 0; font-size: 19px; line-height: 1.38">That day covers surveillance and online safety. You have two options.</p>
+<h2 style="position: absolute; left: 24px; right: 24px; top: 238px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 34px; line-height: 1; color: #1E4A20">Option 1: Switch dates</h2>
+<div style="position: absolute; left: 20px; right: 20px; top: 292px; height: 176px; box-sizing: border-box; padding: 28px 18px 0; background: #FFFFFF; box-shadow: 3px 7px 0 rgba(0,0,0,.08); transform: rotate(-.8deg)">
+<p style="margin: 0; font-family: 'Gochi Hand', cursive; font-size: 24px; line-height: 1.08">Pick a day that covers data centers</p>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 16px">
+<sc-for list="{{ days }}" as="d" hint-placeholder-count="3">
+<button type="button" aria-pressed="{{ d.on }}" onClick="{{ d.pick }}" style="position: relative; height: 64px; padding: 0; border: 0; background: transparent; cursor: pointer; font-family: Caveat, cursive; font-weight: 700; font-size: 36px; line-height: 1; color: #1D2A1F">{{ d.label }}<sc-if value="{{ d.on }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="108" height="64" viewBox="0 0 86 56" preserveAspectRatio="none" style="position: absolute; left: 50%; top: 0; margin-left: -54px; pointer-events: none"><path d="M58 7 C 30 0, 8 12, 9 29 C 10 47, 36 54, 57 49 C 78 44, 82 22, 66 11 C 56 5, 42 5, 32 9" fill="none" stroke="#E87722" stroke-width="4" stroke-linecap="round"/></svg></sc-if></button>
+</sc-for>
+</div>
+</div>
+<svg aria-hidden="true" width="100" height="30" viewBox="0 0 100 30" preserveAspectRatio="none" style="position: absolute; left: 140px; top: 278px; transform: rotate(-3deg)"><polygon points="3,0 97,2 100,15 96,30 4,28 0,15" fill="#8CC63E" opacity=".86"/></svg>
+<p style="position: absolute; left: 24px; right: 24px; top: 480px; margin: 0; font-size: 18px; line-height: 1.35">Your calendar invite and texts move with you.</p>
+<h2 style="position: absolute; left: 24px; right: 24px; top: 546px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 34px; line-height: 1; color: #1E4A20">Option 2: Keep Jan 29</h2>
+<div style="position: absolute; left: 24px; right: 24px; top: 596px">
+<button type="button" aria-pressed="{{ keep }}" id="oth-keep" aria-haspopup="dialog" onClick="{{ pickKeep }}" style="position: relative; display: block; width: 100%; box-sizing: border-box; border: 0; text-align: left; cursor: pointer; color: #1D2A1F; box-shadow: 3px 7px 0 rgba(0,0,0,.09); padding: 22px 20px 20px; background: {{ keepBg }}; transform: rotate(.9deg)"><sc-if value="{{ keep }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="80" height="24" viewBox="0 0 80 24" style="position: absolute; left: 50%; margin-left: -40px; top: -12px"><polygon points="3,0 77,2 80,12 76,24 4,22 0,12" fill="#E87722" opacity=".88"/></svg></sc-if>
+<span style="display: block; font-family: 'Gochi Hand', cursive; font-size: 25px; line-height: 1.05">I've already made arrangements</span>
+<span style="display: block; margin-top: 7px; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; font-size: 18px; line-height: 1.32">Switch to one of that day's topics</span>
+</button>
+</div><div style="position: absolute; left: 24px; right: 24px; bottom: 22px; display: flex; flex-direction: column; gap: 10px; text-align: center"><sc-if value="{{ none }}" hint-placeholder-val="{{ true }}"><button type="button" disabled style="display: block; width: 100%; margin: 0; border: 0; background: #CFE3D8; color: #1D2A1F; padding: 13px 0 15px; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; text-align: center; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Pick one</button></sc-if><sc-if value="{{ some }}" hint-placeholder-val="{{ false }}"><a href="Visit.dc.html" style="display: block; background: #2D6A2F; color: #FAF9F7; text-decoration: none; padding: 13px 0 15px; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; text-align: center; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">{{ cta }}</a></sc-if></div>
+<sc-if value="{{ keep }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; left: 0; top: 0; width: 390px; height: 844px; box-sizing: border-box; padding: 20px; display: flex; align-items: center; background: rgba(29,42,31,.62)">
+<div id="oth-ask" role="dialog" aria-modal="true" aria-labelledby="oth-ask-title" tabindex="-1" style="position: relative; width: 100%; box-sizing: border-box; padding: 34px 22px 18px; background: #FAF9F7; box-shadow: 4px 9px 0 rgba(0,0,0,.16); transform: rotate(-.6deg); outline: none; display: flex; flex-direction: column; gap: 18px">
+<svg aria-hidden="true" width="100" height="30" viewBox="0 0 100 30" preserveAspectRatio="none" style="position: absolute; left: 125px; top: -14px; transform: rotate(-3deg)"><polygon points="3,0 97,2 100,15 96,30 4,28 0,15" fill="#8CC63E"/></svg>
+<h2 id="oth-ask-title" style="margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 42px; line-height: .98; color: #1E4A20">Switch your topic?</h2>
+<p style="margin: 0; font-size: 19px; line-height: 1.38">You chose data centers. To keep Jan 29, pick what you'll speak about that day instead.</p>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<sc-for list="{{ topics }}" as="t" hint-placeholder-count="2">
+<button type="button" aria-pressed="{{ t.on }}" onClick="{{ t.pick }}" style="position: relative; display: block; width: 100%; box-sizing: border-box; min-height: 60px; padding: 16px 18px 14px; border: 0; text-align: left; cursor: pointer; color: #1D2A1F; background: {{ t.bg }}; transform: {{ t.tilt }}; box-shadow: 3px 6px 0 rgba(0,0,0,.09); font-family: 'Gochi Hand', cursive; font-size: 25px; line-height: 1.05"><sc-if value="{{ t.on }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="80" height="24" viewBox="0 0 80 24" style="position: absolute; left: 50%; margin-left: -40px; top: -12px"><polygon points="3,0 77,2 80,12 76,24 4,22 0,12" fill="#E87722" opacity=".88"/></svg></sc-if>{{ t.label }}</button>
+</sc-for>
+</div>
+<p aria-live="polite" style="margin: 0; min-height: 52px; font-size: 19px; line-height: 1.38; font-weight: 700">{{ confirmLine }}</p>
+<div style="display: flex; flex-direction: column; gap: 8px; text-align: center">
+<sc-if value="{{ noTopic }}" hint-placeholder-val="{{ true }}"><button type="button" disabled style="display: block; width: 100%; margin: 0; border: 0; background: #CFE3D8; color: #1D2A1F; padding: 13px 0 15px; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; text-align: center; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Pick a topic</button></sc-if>
+<sc-if value="{{ hasTopic }}" hint-placeholder-val="{{ false }}"><a href="Visit.dc.html" style="display: block; background: #2D6A2F; color: #FAF9F7; text-decoration: none; padding: 13px 0 15px; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; text-align: center; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Yes, switch my topic</a></sc-if>
+<button type="button" onClick="{{ goBack }}" style="min-height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; font-family: inherit; font-size: 18px; color: #1E4A20; text-decoration: underline">Go back</button>
+</div>
+</div>
+</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { on: '', topic: '' }; }
+renderVals() {
+const { on, topic } = this.state, keep = on === 'keep';
+const focus = (id) => setTimeout(() => { const el = document.getElementById(id); if (el) el.focus(); }, 0);
+return { none: !on, some: !!on, keep, keepBg: keep ? '#8CC63E' : '#FFFFFF', pickKeep: () => { this.setState({ on: 'keep', topic: '' }); focus('oth-ask'); },
+goBack: () => { this.setState({ on: '', topic: '' }); focus('oth-keep'); },
+noTopic: !topic, hasTopic: !!topic,
+confirmLine: topic ? "You're switching from data centers to " + topic.toLowerCase() + ' for Jan 29.' : '',
+topics: ['Surveillance', 'Online safety'].map((label, i) => ({ label, on: topic === label, bg: topic === label ? '#8CC63E' : '#FFFFFF', tilt: 'none', pick: () => this.setState({ topic: label }) })),
+cta: keep ? 'Keep Jan 29' : 'Switch to ' + on,
+days: ['Feb 2', 'Feb 9', 'Feb 23'].map((label) => ({ label, on: on === label, pick: () => this.setState({ on: label }) })) };
+}
+}
+</script>
+</body>
+</html>

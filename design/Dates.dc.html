@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pick your dates</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&family=Courier+Prime:wght@700&family=Gochi+Hand&display=swap">
+<style>
+body{margin:0}
+a{color:#2D6A2F}a:hover{color:#1E4A20}
+@keyframes ink{from{stroke-dashoffset:260}}
+.ink{stroke-dasharray:260;stroke-dashoffset:0;animation:ink .55s ease-out}
+.day:focus-visible{outline:4px solid #E87722;outline-offset:-4px}
+@media (prefers-reduced-motion:reduce){.ink{animation:none}}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FAF9F7; color: #1D2A1F; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif">
+<svg aria-hidden="true" width="390" height="844" viewBox="0 0 390 844" style="position: absolute; left: 0; top: 0">
+<filter id="w-dat" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".016" numOctaves="4" seed="21" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="80" result="d"/><feGaussianBlur in="d" stdDeviation="3"/></filter>
+<g filter="url(#w-dat)"><ellipse cx="330" cy="130" rx="150" ry="110" fill="#8CC63E" opacity=".34"/><ellipse cx="40" cy="690" rx="160" ry="120" fill="#CFE3D8"/></g>
+</svg>
+<div style="position: absolute; left: 24px; right: 24px; top: 26px; display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 48px; line-height: 1; color: #1E4A20">When can you come?</h1>
+<p style="margin: 0; font-size: 18px">Circle every date that works</p>
+</div>
+<div style="position: absolute; left: 20px; right: 20px; top: 124px; height: 540px; background: #FFFFFF; box-shadow: 3px 7px 0 rgba(0,0,0,.08); transform: rotate(-.8deg)">
+<div style="display: grid; grid-template-columns: 78px repeat(2, minmax(0, 1fr)); align-items: end; padding: 20px 14px 4px; font-family: 'Gochi Hand', cursive; font-size: 20px; line-height: 1.05; color: #1D2A1F; text-align: center">
+<span></span><span>Tuesday morning</span><span>Friday late afternoon</span>
+</div>
+<sc-for list="{{ weeks }}" as="w" hint-placeholder-count="8">
+<div style="display: grid; grid-template-columns: 78px repeat(2, minmax(0, 1fr)); align-items: center; height: 56px; padding: 0 14px">
+<span style="font-family: Caveat, cursive; font-weight: 700; font-size: 34px; line-height: 1; color: #2D6A2F">{{ w.month }}</span>
+<sc-for list="{{ w.days }}" as="d" hint-placeholder-count="2">
+<button class="day" type="button" aria-pressed="{{ d.on }}" aria-label="{{ d.full }}" onClick="{{ d.pick }}" style="position: relative; height: 56px; padding: 0; border: 0; background: transparent; cursor: pointer; font-family: Caveat, cursive; font-weight: 700; font-size: 38px; line-height: 1; color: #1D2A1F">
+{{ d.n }}
+<sc-if value="{{ d.on }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="86" height="56" viewBox="0 0 86 56" style="position: absolute; left: 50%; top: 0; margin-left: -43px; pointer-events: none"><path class="ink" d="M58 7 C 30 0, 8 12, 9 29 C 10 47, 36 54, 57 49 C 78 44, 82 22, 66 11 C 56 5, 42 5, 32 9" fill="none" stroke="#E87722" stroke-width="4.5" stroke-linecap="round"/></svg></sc-if>
+</button>
+</sc-for>
+</div>
+</sc-for>
+</div>
+<svg aria-hidden="true" width="130" height="32" viewBox="0 0 130 32" style="position: absolute; left: 130px; top: 108px; transform: rotate(-3deg)"><polygon points="3,0 127,2 130,16 126,32 4,30 0,16" fill="#8CC63E" opacity=".86"/></svg>
+<div style="position: absolute; left: 24px; right: 24px; bottom: 22px; display: flex; flex-direction: column; gap: 12px">
+<p style="margin: 0; font-size: 17px; line-height: 1.35">Many bills never get a vote. In March we'll know which ones are moving, and we'll open more dates.</p>
+<a href="Texts.dc.html" style="display: block; padding: 13px 0 15px; background: #2D6A2F; color: #FAF9F7; text-align: center; text-decoration: none; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Next</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { on: ['Jan 19', 'Jan 29', 'Feb 2'] }; }
+renderVals() {
+const W = [['Jan', 19, 22], ['Jan', 26, 29], ['Feb', 2, 5], ['Feb', 9, 12], ['Feb', 16, 19], ['Feb', 23, 26], ['Mar', 2, 5], ['Mar', 9, 12]];
+let prev = '';
+const weeks = W.map(([m, tue, fri]) => {
+const month = m === prev ? '' : m; prev = m;
+return { month, days: [['Tuesday', tue], ['Friday', fri]].map(([wd, n]) => {
+const id = m + ' ' + n;
+return { n: String(n), full: wd + ' ' + id, on: this.state.on.includes(id),
+pick: () => this.setState((s) => ({ on: s.on.includes(id) ? s.on.filter((x) => x !== id) : [...s.on, id] })) };
+}) };
+});
+return { weeks };
+}
+}
+</script>
+</body>
+</html>

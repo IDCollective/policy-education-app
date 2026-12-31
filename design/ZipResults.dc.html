@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What the ZIP check can say</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&family=Courier+Prime:wght@400;700&family=Gochi+Hand&display=swap">
+<style>
+body{margin:0}
+a{color:#2D6A2F}a:hover{color:#1E4A20}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:4px solid #E87722;outline-offset:3px}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FAF9F7; color: #1D2A1F; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif">
+<svg aria-hidden="true" width="390" height="844" viewBox="0 0 390 844" style="position: absolute; left: 0; top: 0">
+<filter id="w-zip" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".016" numOctaves="4" seed="88" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="80" result="d"/><feGaussianBlur in="d" stdDeviation="3"/></filter>
+<g filter="url(#w-zip)"><ellipse cx="330" cy="240" rx="140" ry="150" fill="#CFE3D8" opacity="1"/><ellipse cx="50" cy="650" rx="140" ry="130" fill="#8CC63E" opacity="0.3"/></g>
+</svg>
+<h1 style="position: absolute; left: 24px; right: 22px; top: 28px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 46px; line-height: .98; color: #1E4A20">Other answers a ZIP can give</h1><div style="position: absolute; left: 22px; right: 22px; top: 144px; display: flex; flex-direction: column; gap: 24px"><div style="box-sizing: border-box; padding: 18px 20px 16px; border-bottom: 2px solid #1E4A20"><p style="margin: 0; font-family: 'Gochi Hand', cursive; font-size: 24px; line-height: 1.06; color: #1E4A20">No one is on AI bills</p><p style="margin: 6px 0 0; font-size: 18px; line-height: 1.36">The legislators for your ZIP aren't authors, coauthors or sponsors on any AI bills this session. Let's pick by issue instead.</p></div><div style="box-sizing: border-box; padding: 18px 20px 16px; border-bottom: 2px solid #1E4A20"><p style="margin: 0; font-family: 'Gochi Hand', cursive; font-size: 24px; line-height: 1.06; color: #1E4A20">More than one is on AI bills</p><p style="margin: 6px 0 0; font-size: 18px; line-height: 1.36">Your ZIP covers more than one district. You can talk with any of them, or add your street address to find out exactly who represents you.</p></div><div style="box-sizing: border-box; padding: 18px 20px 16px; border-bottom: 2px solid #1E4A20"><p style="margin: 0; font-family: 'Gochi Hand', cursive; font-size: 24px; line-height: 1.06; color: #1E4A20">Your ZIP is in one district</p><p style="margin: 6px 0 0; font-size: 18px; line-height: 1.36">This is your representative: Rep. [Name], House District [##].</p></div></div><div style="position: absolute; left: 24px; right: 24px; bottom: 22px; display: flex; flex-direction: column; gap: 10px; text-align: center"><a href="MyRep.dc.html" style="padding: 7px 0; font-size: 18px; color: #1E4A20">Back</a></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

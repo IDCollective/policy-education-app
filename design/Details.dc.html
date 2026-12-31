@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign up for texts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&family=Courier+Prime:wght@700&family=Gochi+Hand&display=swap">
+<style>
+body{margin:0}
+a{color:#2D6A2F}a:hover{color:#1E4A20}
+input:focus-visible{outline:4px solid #E87722;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FAF9F7; color: #1D2A1F; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif">
+<svg aria-hidden="true" width="390" height="844" viewBox="0 0 390 844" style="position: absolute; left: 0; top: 0">
+<filter id="w-det" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".016" numOctaves="4" seed="28" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="80" result="d"/><feGaussianBlur in="d" stdDeviation="3"/></filter>
+<g filter="url(#w-det)"><ellipse cx="60" cy="180" rx="150" ry="130" fill="#CFE3D8"/><ellipse cx="330" cy="620" rx="150" ry="130" fill="#8CC63E" opacity=".34"/></g>
+</svg>
+<h1 style="position: absolute; left: 24px; right: 24px; top: 26px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 42px; line-height: 1; color: #1E4A20">How do we reach you?</h1>
+<div style="position: absolute; left: 20px; right: 20px; top: 104px; box-sizing: border-box; padding: 32px 22px 28px; background: #FFFFFF; box-shadow: 3px 7px 0 rgba(0,0,0,.08); transform: rotate(-.8deg); display: flex; flex-direction: column; gap: 18px">
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 18px">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<label for="det-name" style="font-family: 'Gochi Hand', cursive; font-size: 23px; line-height: 1.1; color: #1E4A20">First name</label>
+<input id="det-name" type="text" autocomplete="given-name" onInput="{{ setName }}" style="box-sizing: border-box; width: 100%; height: 46px; margin: 0; padding: 0 4px; border: 0; border-bottom: 3px solid #1E4A20; border-radius: 0; background: transparent; color: #1D2A1F; font-family: inherit; font-size: 21px">
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<label for="det-last" style="font-family: 'Gochi Hand', cursive; font-size: 23px; line-height: 1.1; color: #1E4A20">Last initial</label>
+<input id="det-last" type="text" maxlength="1" onInput="{{ setLast }}" style="box-sizing: border-box; width: 100%; height: 46px; margin: 0; padding: 0 4px; border: 0; border-bottom: 3px solid #1E4A20; border-radius: 0; background: transparent; color: #1D2A1F; font-family: inherit; font-size: 21px">
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<label for="det-phone" style="font-family: 'Gochi Hand', cursive; font-size: 23px; line-height: 1.1; color: #1E4A20">Mobile number</label>
+<input id="det-phone" type="tel" autocomplete="tel" onInput="{{ setPhone }}" style="box-sizing: border-box; width: 100%; height: 46px; margin: 0; padding: 0 4px; border: 0; border-bottom: 3px solid #1E4A20; border-radius: 0; background: transparent; color: #1D2A1F; font-family: inherit; font-size: 21px">
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<label for="det-email" style="font-family: 'Gochi Hand', cursive; font-size: 23px; line-height: 1.1; color: #1E4A20">Email (optional)</label>
+<input id="det-email" type="email" autocomplete="email" style="box-sizing: border-box; width: 100%; height: 46px; margin: 0; padding: 0 4px; border: 0; border-bottom: 3px solid #1E4A20; border-radius: 0; background: transparent; color: #1D2A1F; font-family: inherit; font-size: 21px">
+</div>
+</div>
+<svg aria-hidden="true" width="130" height="32" viewBox="0 0 130 32" style="position: absolute; left: 130px; top: 88px; transform: rotate(-3deg)"><polygon points="3,0 127,2 130,16 126,32 4,30 0,16" fill="#8CC63E" opacity=".86"/></svg>
+<div style="position: absolute; left: 20px; right: 20px; top: 452px; box-sizing: border-box; padding: 22px 20px 16px; background: #FFF7D6; box-shadow: 3px 7px 0 rgba(0,0,0,.08); transform: rotate(.7deg)">
+<label for="det-ok" style="display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 14px; cursor: pointer; font-size: 17.5px; line-height: 1.36">
+<span style="position: relative; width: 40px; height: 40px">
+<input id="det-ok" type="checkbox" onChange="{{ setOk }}" style="-webkit-appearance: none; appearance: none; box-sizing: border-box; width: 40px; height: 40px; margin: 0; border: 3px solid #1E4A20; border-radius: 0; background: #FFFFFF; cursor: pointer">
+<sc-if value="{{ ok }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="52" height="48" viewBox="0 0 52 48" style="position: absolute; left: -2px; top: -8px; pointer-events: none"><path d="M10 28 L21 39 L47 6" fill="none" stroke="#E87722" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></sc-if>
+</span>
+<span><strong>Yes, Intentional Data Collective can text me</strong> about my topics and Capitol visits. Up to 5 texts per visit. Msg and data rates may apply. Reply STOP to opt out, HELP for help.</span>
+</label>
+<a href="#privacy" style="display: inline-block; margin: 6px 0 0 54px; padding: 8px 0; font-size: 17px; color: #1E4A20">Read the privacy note</a>
+</div>
+<div style="position: absolute; left: 24px; right: 24px; bottom: 22px; display: flex; flex-direction: column; gap: 12px; text-align: center">
+<sc-if value="{{ waiting }}" hint-placeholder-val="{{ true }}">
+<p style="margin: 0; font-size: 17px">Add your name, your number and a check</p>
+<button type="button" disabled style="display: block; width: 100%; margin: 0; padding: 13px 0 15px; border: 0; background: #CFE3D8; color: #1D2A1F; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Sign me up</button>
+</sc-if>
+<sc-if value="{{ ready }}" hint-placeholder-val="{{ false }}">
+<a href="Confirmed.dc.html" style="display: block; padding: 13px 0 15px; background: #2D6A2F; color: #FAF9F7; text-decoration: none; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Sign me up</a>
+</sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { name: '', last: '', phone: '', ok: false }; }
+renderVals() {
+const s = this.state;
+const ready = !!s.name.trim() && !!s.last.trim() && s.phone.replace(/\D/g, '').length >= 10 && s.ok;
+return { ok: s.ok, ready, waiting: !ready,
+setName: (e) => this.setState({ name: e.target.value }),
+setLast: (e) => this.setState({ last: e.target.value }),
+setPhone: (e) => this.setState({ phone: e.target.value }),
+setOk: (e) => this.setState({ ok: e.target.checked }) };
+}
+}
+</script>
+</body>
+</html>

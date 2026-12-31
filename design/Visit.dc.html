@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Your visit</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&family=Courier+Prime:wght@400;700&family=Gochi+Hand&display=swap">
+<style>
+body{margin:0}
+a{color:#2D6A2F}a:hover{color:#1E4A20}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:4px solid #E87722;outline-offset:3px}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FAF9F7; color: #1D2A1F; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif">
+<svg aria-hidden="true" width="390" height="844" viewBox="0 0 390 844" style="position: absolute; left: 0; top: 0">
+<filter id="w-vis" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".016" numOctaves="4" seed="61" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="80" result="d"/><feGaussianBlur in="d" stdDeviation="3"/></filter>
+<g filter="url(#w-vis)"><ellipse cx="330" cy="190" rx="140" ry="120" fill="#8CC63E" opacity="0.34"/><ellipse cx="50" cy="560" rx="150" ry="140" fill="#CFE3D8" opacity="1"/></g>
+</svg>
+<h1 style="position: absolute; left: 24px; right: 22px; top: 28px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 45px; line-height: .98; color: #1E4A20">Let's get specific about your Jan 19 visit</h1>
+<div style="position: absolute; left: 24px; top: 190px; width: 300px; box-sizing: border-box; padding: 26px 22px 20px; background: #FFFFFF; box-shadow: 3px 7px 0 rgba(0,0,0,.08); transform: rotate(-1.4deg)">
+<p style="margin: 0; font-family: 'Gochi Hand', cursive; font-size: 27px; line-height: 1.08">Your topic: Data centers</p>
+<p style="margin: 6px 0 0; font-size: 18px; line-height: 1.35">29 bills this session</p>
+</div>
+<svg aria-hidden="true" width="100" height="30" viewBox="0 0 100 30" preserveAspectRatio="none" style="position: absolute; left: 118px; top: 178px; transform: rotate(-5deg)"><polygon points="3,0 97,2 100,15 96,30 4,28 0,15" fill="#8CC63E" opacity=".86"/></svg>
+<p style="position: absolute; left: 24px; top: 336px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 34px; line-height: 1; color: #1E4A20">How do you want to choose?</p>
+<div style="position: absolute; left: 24px; right: 24px; top: 398px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{ ways }}" as="w" hint-placeholder-count="2">
+<button type="button" aria-pressed="{{ w.on }}" onClick="{{ w.pick }}" style="position: relative; display: block; width: 100%; box-sizing: border-box; border: 0; border-bottom: 2px solid #1E4A20; text-align: left; cursor: pointer; color: #1D2A1F; padding: 20px 4px 22px 58px; background: transparent"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="position: absolute; left: 2px; top: 18px"><path d="M21 4 C 9 3, 3 12, 4 21 C 5 32, 14 37, 23 35 C 33 33, 38 24, 35 14 C 32 6, 24 3, 15 6" fill="#FFFFFF" stroke="#1E4A20" stroke-width="3" stroke-linecap="round"/></svg><sc-if value="{{ w.on }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="52" height="48" viewBox="0 0 52 48" style="position: absolute; left: 0; top: 10px"><path d="M10 28 L21 39 L47 6" fill="none" stroke="#E87722" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></sc-if>
+<span style="display: block; font-family: 'Gochi Hand', cursive; font-size: 26px; line-height: 1.05">{{ w.label }}</span>
+<span style="display: block; margin-top: 7px; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; font-size: 18px; line-height: 1.32">{{ w.line }}</span>
+</button>
+</sc-for>
+</div><div style="position: absolute; left: 24px; right: 24px; bottom: 22px; display: flex; flex-direction: column; gap: 10px; text-align: center"><sc-if value="{{ none }}" hint-placeholder-val="{{ true }}"><button type="button" disabled style="display: block; width: 100%; margin: 0; border: 0; background: #CFE3D8; color: #1D2A1F; padding: 13px 0 15px; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; text-align: center; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Next</button></sc-if><sc-if value="{{ issue }}" hint-placeholder-val="{{ false }}"><a href="Layers.dc.html" style="display: block; background: #2D6A2F; color: #FAF9F7; text-decoration: none; padding: 13px 0 15px; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; text-align: center; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Next</a></sc-if><sc-if value="{{ rep }}" hint-placeholder-val="{{ false }}"><a href="MyRep.dc.html" style="display: block; background: #2D6A2F; color: #FAF9F7; text-decoration: none; padding: 13px 0 15px; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; text-align: center; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Next</a></sc-if></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { on: -1 }; }
+renderVals() {
+const W = [['Pick by issue', 'Look at the parts of data centers and the bills in each'], ['Talk to my own representative', 'Your own rep listens to you as a constituent']];
+const on = this.state.on;
+return { none: on < 0, issue: on === 0, rep: on === 1, ways: W.map(([label, line], i) => ({ label, line, on: on === i, pick: () => this.setState({ on: i }) })) };
+}
+}
+</script>
+</body>
+</html>

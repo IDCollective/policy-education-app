@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The promise</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&family=Courier+Prime:wght@700&family=Gochi+Hand&display=swap">
+<style>
+body{margin:0}
+a{color:#2D6A2F}a:hover{color:#1E4A20}
+@keyframes bloom{from{transform:scale(.15);opacity:0}}
+@keyframes settle{from{transform:translateY(-60px) rotate(14deg);opacity:0}}
+.bloom{animation:bloom 2.4s cubic-bezier(.2,.7,.2,1) both;transform-origin:60% 50%}
+.settle{animation:settle .7s .5s cubic-bezier(.3,1.4,.5,1) both}
+@media (prefers-reduced-motion:reduce){.bloom,.settle{animation:none}}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FAF9F7; color: #1D2A1F; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif">
+<svg class="bloom" aria-hidden="true" width="390" height="844" viewBox="0 0 390 844" style="position: absolute; left: 0; top: 0">
+<filter id="w-main" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".018" numOctaves="4" seed="3" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="70" result="d"/><feGaussianBlur in="d" stdDeviation="3"/></filter>
+<g filter="url(#w-main)"><ellipse cx="300" cy="400" rx="170" ry="130" fill="#CFE3D8"/><ellipse cx="60" cy="440" rx="120" ry="70" fill="#8CC63E" opacity=".45"/><ellipse cx="350" cy="820" rx="120" ry="60" fill="#E87722" opacity=".28"/></g>
+</svg>
+<div style="position: absolute; left: -6px; top: -6px; width: 402px; height: 278px; background: #1E4A20; clip-path: polygon(0 0,100% 0,100% 93%,94% 96%,87% 93%,79% 97%,70% 94%,61% 98%,52% 95%,43% 99%,34% 96%,25% 100%,16% 96%,8% 99%,0 96%)"></div>
+<h1 style="position: absolute; left: 26px; top: 38px; width: 340px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 65px; line-height: .92; color: #FAF9F7; transform: rotate(-2deg)">Talk to your legislators about AI</h1>
+<div class="settle" style="position: absolute; left: 172px; top: 228px; width: 190px; box-sizing: border-box; padding: 11px 11px 8px; background: #FFFFFF; box-shadow: 3px 7px 0 rgba(0,0,0,.08); transform: rotate(4deg)">
+<svg role="img" aria-label="A group of people standing together in front of the Texas Capitol" width="168" height="138" viewBox="0 0 168 138" style="display: block; width: 100%; height: 138px; background: #CFE3D8">
+<polygon points="82,6 86,6 87,20 81,20" fill="#1E4A20"/>
+<polygon points="77,16 91,15 92,26 76,26" fill="#FFF7D6"/>
+<path d="M63 47 C 63 30, 73 22, 84 22 C 95 22, 105 30, 105 47 Z" fill="#FFF7D6"/>
+<g fill="none" stroke="#1E4A20" stroke-width="1.5" stroke-linecap="round" opacity=".55"><path d="M74 44 C 74 35, 78 28, 82 26"/><path d="M94 44 C 94 35, 90 28, 86 26"/></g>
+<polygon points="60,46 108,45 108,50 60,51" fill="#1E4A20"/>
+<polygon points="65,50 103,50 104,72 64,72" fill="#FFF7D6"/>
+<g fill="none" stroke="#1E4A20" stroke-width="2.5" stroke-linecap="round"><path d="M72 55 V 62"/><path d="M80 55 V 60"/><path d="M88 55 V 60"/><path d="M96 55 V 62"/></g>
+<polygon points="10,80 158,79 159,116 9,116" fill="#FFF7D6"/>
+<polygon points="8,77 160,76 160,81 8,82" fill="#1E4A20"/>
+<g fill="#1E4A20"><rect x="17" y="88" width="5" height="10"/><rect x="29" y="88" width="5" height="10"/><rect x="41" y="88" width="5" height="10"/><rect x="122" y="88" width="5" height="10"/><rect x="134" y="88" width="5" height="10"/><rect x="146" y="88" width="5" height="10"/></g>
+<polygon points="54,78 114,78 114,116 54,116" fill="#FAF9F7"/>
+<polygon points="50,79 84,62 118,78" fill="#2D6A2F"/>
+<g fill="none" stroke="#1E4A20" stroke-width="3"><path d="M61 82 V 112"/><path d="M72 82 V 112"/><path d="M96 82 V 112"/><path d="M107 82 V 112"/></g>
+<polygon points="0,113 40,109 84,111 130,108 168,112 168,138 0,138" fill="#2D6A2F"/>
+<g fill="#8CC63E"><circle cx="46" cy="106" r="5.5"/><path d="M37 138 V 121 C 37 111, 55 111, 55 121 V 138 Z"/></g>
+<g fill="#E87722"><circle cx="66" cy="101" r="5.5"/><path d="M57 138 V 116 C 57 106, 75 106, 75 116 V 138 Z"/></g>
+<g fill="#FFF7D6"><circle cx="85" cy="108" r="5"/><path d="M77 138 V 122 C 77 113, 93 113, 93 122 V 138 Z"/></g>
+<g fill="#CFE3D8"><circle cx="104" cy="102" r="5.5"/><path d="M95 138 V 117 C 95 107, 113 107, 113 117 V 138 Z"/></g>
+<g fill="#E87722"><circle cx="123" cy="106" r="5.5"/><path d="M115 138 V 121 C 115 111, 132 111, 132 121 V 138 Z"/></g>
+</svg>
+<p style="margin: 6px 0 0; text-align: center; font-family: 'Gochi Hand', cursive; font-size: 21px">come with us</p>
+</div>
+<svg aria-hidden="true" width="120" height="34" viewBox="0 0 120 34" style="position: absolute; left: 208px; top: 212px; transform: rotate(-7deg)"><polygon points="3,0 117,3 120,17 116,34 4,31 0,17" fill="#8CC63E" opacity=".86"/></svg>
+<p style="position: absolute; left: 24px; top: 304px; width: 140px; margin: 0; font-family: 'Gochi Hand', cursive; font-size: 25px; line-height: 1.1; color: #1E4A20; transform: rotate(-3deg)">first visit is January 19</p>
+<svg aria-hidden="true" width="96" height="44" viewBox="0 0 96 44" style="position: absolute; left: 66px; top: 366px"><path d="M6 10 C 24 36, 52 38, 84 20" fill="none" stroke="#E87722" stroke-width="5" stroke-linecap="round"/><path d="M68 14 L86 19 L76 35" fill="none" stroke="#E87722" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<div style="position: absolute; left: 24px; right: 24px; top: 452px; display: flex; flex-direction: column; gap: 10px; font-size: 18.5px; line-height: 1.38">
+<p style="margin: 0">This session, Texas lawmakers are deciding how AI shows up in our schools, our neighborhoods and our jobs.</p>
+<p style="margin: 0">Tell them what you care about. No expertise needed, just your lived experience.</p>
+<p style="margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 30px; line-height: 1; white-space: nowrap; color: #1E4A20">Intentional Data Collective</p>
+</div>
+<div style="position: absolute; left: 24px; right: 24px; bottom: 26px; display: flex; flex-direction: column; gap: 8px; text-align: center">
+<a href="Support.dc.html" style="display: block; padding: 15px 0 17px; background: #2D6A2F; color: #FAF9F7; text-decoration: none; font-family: Caveat, cursive; font-weight: 700; font-size: 34px; line-height: 1; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">I'm in</a>
+<span style="font-size: 16px">Takes about 2 minutes</span>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

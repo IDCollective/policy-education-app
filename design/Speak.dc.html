@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How to speak up</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&family=Courier+Prime:wght@700&family=Gochi+Hand&display=swap">
+<style>
+body{margin:0}
+a{color:#2D6A2F}a:hover{color:#1E4A20}
+.way:focus-visible{outline:4px solid #E87722;outline-offset:3px}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FAF9F7; color: #1D2A1F; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif">
+<svg aria-hidden="true" width="390" height="844" viewBox="0 0 390 844" style="position: absolute; left: 0; top: 0">
+<filter id="w-spk" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".016" numOctaves="4" seed="17" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="80" result="d"/><feGaussianBlur in="d" stdDeviation="3"/></filter>
+<g filter="url(#w-spk)"><ellipse cx="60" cy="230" rx="150" ry="120" fill="#CFE3D8"/><ellipse cx="340" cy="560" rx="140" ry="150" fill="#8CC63E" opacity=".3"/></g>
+</svg>
+<h1 style="position: absolute; left: 24px; right: 24px; top: 30px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 48px; line-height: .98; color: #1E4A20">How would you like to speak up?</h1>
+<div style="position: absolute; left: 24px; right: 24px; top: 164px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{ ways }}" as="w" hint-placeholder-count="3">
+<button class="way" type="button" aria-pressed="{{ w.on }}" onClick="{{ w.pick }}" style="position: relative; display: block; width: 100%; box-sizing: border-box; padding: 20px 4px 22px 58px; border: 0; border-bottom: 2px solid #1E4A20; text-align: left; cursor: pointer; color: #1D2A1F; background: transparent">
+<svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" style="position: absolute; left: 2px; top: 18px"><path d="M21 4 C 9 3, 3 12, 4 21 C 5 32, 14 37, 23 35 C 33 33, 38 24, 35 14 C 32 6, 24 3, 15 6" fill="#FFFFFF" stroke="#1E4A20" stroke-width="3" stroke-linecap="round"/></svg>
+<sc-if value="{{ w.on }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="52" height="48" viewBox="0 0 52 48" style="position: absolute; left: 0; top: 10px"><path d="M10 28 L21 39 L47 6" fill="none" stroke="#E87722" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></sc-if>
+<span style="display: block; font-family: 'Gochi Hand', cursive; font-size: 27px; line-height: 1.05">{{ w.label }}</span>
+<span style="display: block; margin-top: 7px; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; font-size: 18px; line-height: 1.32">{{ w.line }}</span>
+</button>
+</sc-for>
+</div>
+<div style="position: absolute; left: 24px; right: 24px; bottom: 22px; display: flex; flex-direction: column; gap: 14px">
+<p style="margin: 0; font-size: 17px; line-height: 1.35">Hearings are posted only days ahead. We'll text you the details 5 days before your visit, or as soon as one posts.</p>
+<a href="Dates.dc.html" style="display: block; padding: 13px 0 15px; background: #2D6A2F; color: #FAF9F7; text-align: center; text-decoration: none; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Next</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { on: -1 }; }
+renderVals() {
+const W = [
+['Speak at a committee hearing', 'Testify or register your position when a bill you care about is heard'],
+["Talk with legislators in their offices", 'A smaller conversation with them or their staff'],
+['Either works', "We'll send you both"]
+];
+return { ways: W.map(([label, line], i) => ({ label, line, on: this.state.on === i,
+pick: () => this.setState({ on: i }) })) };
+}
+}
+</script>
+</body>
+</html>

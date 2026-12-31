@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>You're in</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&family=Courier+Prime:wght@700&family=Gochi+Hand&display=swap">
+<style>
+body{margin:0}
+a{color:#2D6A2F}a:hover{color:#1E4A20}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FAF9F7; color: #1D2A1F; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif">
+<svg aria-hidden="true" width="390" height="844" viewBox="0 0 390 844" style="position: absolute; left: 0; top: 0">
+<filter id="w-con" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".016" numOctaves="4" seed="33" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="80" result="d"/><feGaussianBlur in="d" stdDeviation="3"/></filter>
+<g filter="url(#w-con)"><ellipse cx="80" cy="90" rx="170" ry="100" fill="#8CC63E" opacity=".4"/><ellipse cx="330" cy="620" rx="150" ry="140" fill="#CFE3D8"/><ellipse cx="40" cy="760" rx="100" ry="60" fill="#E87722" opacity=".24"/></g>
+</svg>
+<h1 style="position: absolute; left: 26px; top: 40px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 54px; line-height: .95; color: #1E4A20; transform: rotate(-2deg)">You're in, [Name]</h1>
+<div role="img" aria-label="Your dates: Tuesday January 19, Friday January 29, Tuesday February 2" style="position: absolute; left: 18px; right: 18px; top: 146px; padding: 18px 14px 20px; background: #1D2A1F; display: flex; flex-direction: column; gap: 10px; transform: rotate(1deg); box-shadow: 4px 9px 0 rgba(0,0,0,.12)">
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="3">
+<div style="display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px">
+<sc-for list="{{ r.cells }}" as="c" hint-placeholder-count="10">
+<span style="position: relative; height: 50px; background: #2E3D30; color: #FFF7D6; display: grid; place-items: center; font-family: 'Courier Prime', monospace; font-weight: 700; font-size: 32px; line-height: 1">{{ c.ch }}<span style="position: absolute; left: 0; right: 0; top: 25px; height: 1px; background: #1D2A1F; opacity: .7"></span></span>
+</sc-for>
+</div>
+</sc-for>
+</div>
+<div style="position: absolute; left: 30px; top: 392px; width: 262px; box-sizing: border-box; padding: 26px 22px 22px; background: #FFF7D6; box-shadow: 3px 7px 0 rgba(0,0,0,.08); transform: rotate(-2.5deg); font-family: 'Gochi Hand', cursive; font-size: 25px; line-height: 1.14">5 days before each visit, we'll text you what's on the schedule</div>
+<svg aria-hidden="true" width="100" height="30" viewBox="0 0 100 30" style="position: absolute; left: 106px; top: 380px; transform: rotate(-7deg)"><polygon points="3,0 97,2 100,15 96,30 4,28 0,15" fill="#E87722" opacity=".86"/></svg>
+<p style="position: absolute; left: 88px; right: 26px; top: 566px; margin: 0; font-size: 19px; line-height: 1.4">Your calendar invites are on the way. Watch for a text from us in the next minute.</p>
+<p style="position: absolute; left: 88px; top: 662px; margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 27px; line-height: 1; white-space: nowrap; color: #1E4A20">Intentional Data Collective</p>
+<div style="position: absolute; left: 24px; right: 24px; bottom: 26px">
+<a href="Visit.dc.html" style="display: block; padding: 15px 0 17px; background: #2D6A2F; color: #FAF9F7; text-align: center; text-decoration: none; font-family: Caveat, cursive; font-weight: 700; font-size: 34px; line-height: 1; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Share with a friend</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { t: 99 }; }
+componentDidMount() {
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+this.setState({ t: 0 });
+this.timer = setInterval(() => {
+this.setState((s) => ({ t: s.t + 1 }));
+if (this.state.t > 34) clearInterval(this.timer);
+}, 65);
+}
+componentWillUnmount() { clearInterval(this.timer); }
+renderVals() {
+const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const L = ['TUE JAN 19', 'FRI JAN 29', 'TUE FEB  2'];
+const t = this.state.t;
+const rows = L.map((l, r) => ({ cells: l.split('').map((ch, i) => {
+const stop = 6 + r * 6 + i;
+return { ch: ch === ' ' ? '' : (t >= stop ? ch : A[(t * 7 + i * 5 + r * 11) % A.length]) };
+}) }));
+return { rows };
+}
+}
+</script>
+</body>
+</html>

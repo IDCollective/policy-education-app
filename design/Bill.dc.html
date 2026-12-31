@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The bill in plain words</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&family=Courier+Prime:wght@400;700&family=Gochi+Hand&display=swap">
+<style>
+body{margin:0}
+a{color:#2D6A2F}a:hover{color:#1E4A20}
+input[type=range]{-webkit-appearance:none;appearance:none;height:44px;background:transparent;cursor:grab}
+input[type=range]::-webkit-slider-runnable-track{height:8px;background:#1E4A20}
+input[type=range]::-moz-range-track{height:8px;background:#1E4A20}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:44px;height:44px;margin-top:-18px;background:#E87722;border:0;transform:rotate(-6deg)}
+input[type=range]::-moz-range-thumb{width:44px;height:44px;background:#E87722;border:0;border-radius:0}
+input[type=range]:focus-visible{outline:3px solid #1D2A1F}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FAF9F7; color: #1D2A1F; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif">
+<svg aria-hidden="true" width="390" height="844" viewBox="0 0 390 844" style="position: absolute; left: 0; top: 0">
+<filter id="w-bil" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".016" numOctaves="4" seed="44" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="80" result="d"/><feGaussianBlur in="d" stdDeviation="3"/></filter>
+<g filter="url(#w-bil)"><ellipse cx="340" cy="190" rx="130" ry="150" fill="#CFE3D8"/><ellipse cx="50" cy="600" rx="150" ry="120" fill="#8CC63E" opacity=".34"/></g>
+</svg>
+<div style="position: absolute; left: 24px; right: 24px; top: 26px; display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-family: Caveat, cursive; font-weight: 700; font-size: 46px; line-height: 1; color: #1E4A20">HB [####]</h1>
+<p style="margin: 0; font-size: 18px">One of 11 bills on water and power use</p>
+</div>
+<div style="position: absolute; left: 24px; top: 128px; width: 342px; height: 440px; transform: rotate(-1deg)">
+<div style="position: absolute; left: 0; top: 0; width: 342px; height: 440px; box-sizing: border-box; padding: 28px 24px; background: #FFFFFF; box-shadow: 3px 7px 0 rgba(0,0,0,.08); font-family: 'Courier Prime', monospace; font-size: 17px; line-height: 1.5">SECTION 1. A person who operates a covered facility shall submit to the commission, not later than the 30th day after the last day of each calendar quarter, a report stating the total electricity and the total volume of water consumed by the facility during that quarter. The commission shall make each report available to the public. [Sample wording, replaced by the filed bill]</div>
+<div style="position: absolute; left: 0; top: 0; width: 342px; height: 440px; box-sizing: border-box; padding: 34px 26px; background: #FFF7D6; clip-path: {{ clip }}; font-family: 'Gochi Hand', cursive; font-size: 33px; line-height: 1.14; color: #1E4A20">Big data centers would have to say how much power and water they use, every three months, and anyone could look it up</div>
+<div aria-hidden="true" style="position: absolute; left: -8px; top: {{ edge }}; width: 358px; height: 7px; margin-top: -3px; background: #E87722; clip-path: polygon(0 30%,22% 0,48% 35%,74% 5%,100% 30%,99% 90%,70% 70%,45% 100%,20% 65%,1% 100%)"></div>
+</div>
+<div style="position: absolute; left: 24px; right: 24px; top: 584px; display: flex; flex-direction: column; gap: 2px">
+<input type="range" min="0" max="100" value="{{ v }}" onInput="{{ slide }}" onChange="{{ slide }}" aria-label="Slide from the bill's own words to plain words" style="width: 100%; margin: 0">
+<div style="display: flex; justify-content: space-between; font-family: 'Gochi Hand', cursive; font-size: 21px"><span>the bill's words</span><span>plain words</span></div>
+</div>
+<a href="https://capitol.texas.gov/" target="_blank" rel="noopener" style="position: absolute; left: 24px; right: 24px; top: 661px; padding: 10px 0; text-align: center; font-size: 18px; line-height: 1.3; font-weight: 700; color: #1E4A20">Read the full bill as filed</a>
+<div style="position: absolute; left: 24px; right: 24px; bottom: 26px; display: flex; flex-direction: column; gap: 10px; text-align: center">
+<a href="Bills.dc.html" style="display: block; padding: 13px 0 15px; background: #2D6A2F; color: #FAF9F7; text-decoration: none; font-family: Caveat, cursive; font-weight: 700; font-size: 32px; line-height: 1; clip-path: polygon(0 5%,100% 0,99% 95%,1% 100%)">Pick this bill</a>
+<a href="Bills.dc.html" style="padding: 8px 0; font-size: 18px; color: #1E4A20">Back to all the bills</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { v: 58 }; }
+renderVals() {
+const v = this.state.v;
+return { v, clip: 'inset(0 0 ' + (100 - v) + '% 0)', edge: v + '%', slide: (e) => this.setState({ v: Number(e.target.value) }) };
+}
+}
+</script>
+</body>
+</html>

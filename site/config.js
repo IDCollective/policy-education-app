@@ -1,0 +1,26 @@
+// Settings for the sign-up page. The consent words here must match backend/src/Core.js (a test checks).
+window.CAPITOL = {
+  // The web app address from Google Apps Script. Empty means sign-up is not open yet.
+  ENDPOINT: '',
+  CONTACT_EMAIL: '[contact email]',
+  CONSENT_VERSION: '2026-12-22',
+  CONSENT_TEXT: 'Yes, Intentional Data Collective can text me about my topics and Capitol visits. Up to 5 texts per visit. Msg and data rates may apply. Reply STOP to opt out, HELP for help.',
+  // The part of the consent sentence shown in bold.
+  CONSENT_BOLD: 'Yes, Intentional Data Collective can text me',
+  TOPICS: [
+    { id: 'data-centers', label: 'Data centers', line: 'Who pays for the power and water big AI buildings use' },
+    { id: 'surveillance', label: 'Surveillance and plate readers', line: 'Cameras and tracking in our neighborhoods' },
+    { id: 'education', label: 'Education', line: "AI in our kids' classrooms" },
+    { id: 'pricing', label: 'Pricing and rent', line: 'When landlords or stores use computer programs to decide what you pay' },
+    { id: 'elections', label: 'Elections and deepfakes', line: 'Fake videos and ads around voting' },
+    { id: 'health-care', label: 'Health care', line: 'AI in patient messages, scans and billing' },
+    { id: 'jobs', label: 'Jobs', line: 'AI in hiring and at work' },
+    { id: 'kids-online', label: 'Kids online', line: 'Keeping children safe with AI and apps' },
+    { id: 'state-ai', label: 'How the state uses AI', line: 'What agencies can use it for, and who watches' },
+    { id: 'labels', label: "Knowing when it's AI", line: 'Labels, and what companies have to tell you' },
+    { id: 'high-risk', label: 'High-risk AI', line: 'Safety rules, and reporting when something goes wrong' },
+    { id: 'driverless', label: 'Driverless cars', line: 'Crash reports, and keeping them away from emergencies' },
+    { id: 'insurance', label: 'Insurance', line: 'AI in home and car insurance claims' },
+    { id: 'checking-ai', label: 'Checking AI', line: 'Testing and auditing, on any topic' }
+  ]
+};
