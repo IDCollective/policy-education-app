@@ -41,9 +41,13 @@ Do this signed in to the Get Intentional Data account, in the Sheet named "App_S
 
 Lessons go out Monday to Friday from 10am. No one ever gets more than 30 texts in a month. Nothing you have not approved is ever sent. "Show what sends next" tells you what is lined up and what is waiting on you. To stop everything, set `texts_live` to `no`.
 
-Hearings come in on their own. Every hour the Sheet reads the Legislature's posted notices, adds any hearing for your bills to the Hearings tab, shows it in the app and texts the people following that bill's topics. If a hearing is cancelled, they get a text about that too. To keep one hearing out, set its approval to `hold`. To look right now, choose "Check for hearings now".
+Hearings come in on their own. At 9am and 4pm every day the Sheet reads the Legislature's posted notices, adds any hearing for your bills to the Hearings tab, shows it in the app and texts the people following that bill's topics. If a hearing is cancelled, they get a text about that too. To keep one hearing out, set its approval to `hold`. To look right now, choose "Check for hearings now".
 
-People stop their texts by replying STOP. Twilio handles that by itself. Other replies are not read yet.
+People choose which texts they get when they sign up: bill lessons, hearing alerts, It's Assembly! invites and Capitol meetups. All four start on, and someone can turn off the lessons and keep the rest. Their choices are in the `texts` column on the People tab. To change them, they sign up again with the same number.
+
+To invite people to It's Assembly! or a Capitol meetup, add a row on the Invites tab: a short name, `assembly` or `capitol`, the date, the time and the words. Start with "Intentional Data Collective:" and end with "Reply STOP to opt out." Then choose "Approve the invitation on this row". It goes once to everyone who kept that kind on, between 10am and 8pm.
+
+People stop every text by replying STOP. Twilio handles that by itself. Other replies are not read yet.
 
 Before a bill's fifth text goes out, check that "where it stands" is still true. Bills move, and that text and lesson say what was true when they were written.
 

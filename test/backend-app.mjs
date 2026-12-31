@@ -34,7 +34,7 @@ const snapshot = (fakes) => JSON.stringify({
 
 test('setup makes every tab, seeds visits, and a second run changes nothing', () => {
   const { fakes, app } = start();
-  assert.deepEqual(fakes.ss.sheets.map((s) => s.name), ['Sheet1', 'People', 'Consent', 'Visits', 'Roster', 'TextLog', 'Settings', 'Problems', 'Bills', 'BillTexts', 'Hearings', 'Sends']);
+  assert.deepEqual(fakes.ss.sheets.map((s) => s.name), ['Sheet1', 'People', 'Consent', 'Visits', 'Roster', 'TextLog', 'Settings', 'Problems', 'Bills', 'BillTexts', 'Hearings', 'Invites', 'Sends']);
   for (const s of fakes.ss.sheets.slice(1)) {
     assert.equal(s.frozen, 1);
     assert.equal(s.getRange(1, 1).getFontWeight(), 'bold');
@@ -344,7 +344,7 @@ test('Twilio errors are logged by code and never fail the sign-up', () => {
 test('menu test sign-up and removal leave real rows alone', () => {
   const { fakes, app } = start();
   app.onOpen();
-  assert.deepEqual(fakes.menus[0].items.map((i) => i[0]), ['Finish setup', 'Add bills to review', 'Approve the bill on this row', 'Text me the message on this row', 'Show what sends next', 'Check for hearings now', 'Send me a test sign-up', 'Remove test sign-ups']);
+  assert.deepEqual(fakes.menus[0].items.map((i) => i[0]), ['Finish setup', 'Add bills to review', 'Approve the bill on this row', 'Approve the invitation on this row', 'Text me the message on this row', 'Show what sends next', 'Check for hearings now', 'Send me a test sign-up', 'Remove test sign-ups']);
   app.menuFinishSetup();
   // A real person who came from a ?from=test link must survive removal.
   post(app, body({ source: 'test' }));

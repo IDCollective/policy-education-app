@@ -100,8 +100,18 @@
 <li style="animation-delay:0.89s"><span class="when">Friday</span><span class="what">Where it stands, and how to speak up</span></li>
 <li style="animation-delay:1.05s"><span class="when">any day</span><span class="what">A heads up when there is a public hearing</span></li>
 </ol>
-<div class="foot"><p class="note">Then we start the next bill in your topics. In March, you can visit the Capitol with us if you'd like.</p>
-<button type="button" class="cut" data-go="you">Next</button></div>
+<div class="foot"><p class="note">Then we start the next bill in your topics. Too many texts? You choose which ones you get next.</p>
+<button type="button" class="cut" data-go="texts">Next</button></div>
+</section>
+
+<section class="step" id="step-texts" hidden>
+<div class="top"><h1 id="h-texts" tabindex="-1">Which texts do you want?</h1><p>They all start on. Turn off any you don't want. You can keep the alerts without the lessons.</p></div>
+<p class="err step-err" id="err-texts" role="alert"></p>
+<fieldset class="choices" id="choices" aria-labelledby="h-texts"></fieldset>
+<div class="foot">
+<p class="note">Changed your mind later? Sign up again with the same number and pick again.</p>
+<button type="button" class="cut" id="next-texts" data-go="you">Next</button>
+</div>
 </section>
 
 <section class="step" id="step-you" hidden>
@@ -160,7 +170,7 @@
 <div class="board" id="board" role="img"></div>
 </div>
 <p class="in-line" id="in-line"></p>
-<p class="in-line">In March, we'll invite you to visit the Capitol with us. Coming along is up to you.</p>
+<p class="in-line" id="in-capitol">In March, we'll invite you to visit the Capitol with us. Coming along is up to you.</p>
 <p class="in-brand brand">Intentional Data Collective</p>
 <div class="foot">
 <p class="small" data-share-status role="status"></p>

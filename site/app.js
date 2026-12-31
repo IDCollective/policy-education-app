@@ -14,7 +14,7 @@
   document.querySelectorAll('[data-consent]').forEach((el) => { el.textContent = cfg.CONSENT_TEXT; });
   if (!document.getElementById('app')) return;
 
-  const STEPS = ['start', 'support', 'topics', 'how', 'you', 'in', 'bills', 'bill', 'hearings', 'basics'];
+  const STEPS = ['start', 'support', 'topics', 'how', 'texts', 'you', 'in', 'bills', 'bill', 'hearings', 'basics'];
   const STORE = 'capitol-answers';
   const TIMEOUT_MS = 20000;
   const MINE = 'capitol-my-topics';
@@ -54,6 +54,7 @@
     phone: "That number doesn't look right. Use a 10-digit US mobile number.",
     email: "That email doesn't look right. Please check it.",
     topics: 'Please pick 1 to 3 topics.',
+    texts: 'Please keep at least one kind of text on.',
     consent: 'Please check the box so we can text you.',
     busy: TRY_AGAIN,
     server: TRY_AGAIN,
@@ -61,7 +62,7 @@
     network: TRY_AGAIN
   };
   const FIELD_INPUTS = { first_name: 'first', last_initial: 'last', phone: 'phone', email: 'email', consent: 'ok' };
-  const STEP_ERRORS = { topics: ['topics', 'topics'] };
+  const STEP_ERRORS = { topics: ['topics', 'topics'], texts: ['texts', 'texts'] };
 
   const $ = (id) => document.getElementById(id);
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -98,7 +99,7 @@
     return svg('path', { d: d, fill: 'none', stroke: color, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
   }
 
-  // ---------- storage (topics only) ----------
+  // ---------- storage (choices only, never who the person is) ----------
 
   function knownTopics(list) {
     const known = (cfg.TOPICS || []).map((t) => t.id);
@@ -113,8 +114,15 @@
     try { window[store].setItem(name, JSON.stringify(data)); } catch (e) { /* ignore */ }
   }
 
+  // Everything is on until someone turns it off.
+  function knownTexts(list) {
+    const all = cfg.TEXTS.map((t) => t.id);
+    return Array.isArray(list) ? all.filter((id) => list.includes(id)) : all;
+  }
+
   function loadAnswers() {
-    return { topics: knownTopics((read('sessionStorage', STORE) || {}).topics) };
+    const saved = read('sessionStorage', STORE) || {};
+    return { topics: knownTopics(saved.topics), texts: knownTexts(saved.texts) };
   }
 
   function saveAnswers() {
@@ -123,6 +131,7 @@
 
   function clearAnswers() {
     answers.topics = [];
+    answers.texts = knownTexts();
     try { window.sessionStorage.removeItem(STORE); } catch (e) { /* ignore */ }
   }
 
@@ -147,7 +156,8 @@
 
   function firstMissing(step) {
     if (step === 'in') return result ? null : myTopics().length ? 'bills' : 'start';
-    if (step === 'you' && !answers.topics.length) return 'topics';
+    if ((step === 'you' || step === 'texts') && !answers.topics.length) return 'topics';
+    if (step === 'you' && !answers.texts.length) return 'texts';
     return null;
   }
 
@@ -231,6 +241,37 @@
     const any = answers.topics.length > 0;
     $('next-topics').disabled = !any;
     $('next-topics').textContent = any ? 'Next' : 'Pick at least one';
+  }
+
+  // ---------- which texts ----------
+
+  function buildChoices() {
+    cfg.TEXTS.forEach((kind) => {
+      const label = el('label', 'choice');
+      const box = el('span', 'box');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.dataset.id = kind.id;
+      input.addEventListener('change', () => {
+        answers.texts = knownTexts(input.checked ? answers.texts.concat(kind.id) : answers.texts.filter((id) => id !== kind.id));
+        $('err-texts').textContent = '';
+        saveAnswers();
+        paintChoices();
+      });
+      box.append(input, svg('svg', { 'aria-hidden': 'true', width: 52, height: 48, viewBox: '0 0 52 48' }, [stroke('M10 28 L21 39 L47 6', '#E87722', 7)]));
+      const words = el('span', 'choice-words');
+      words.append(el('strong', '', kind.label), el('span', '', kind.line));
+      label.append(box, words);
+      $('choices').appendChild(label);
+    });
+    paintChoices();
+  }
+
+  function paintChoices() {
+    $('choices').querySelectorAll('input').forEach((input) => { input.checked = answers.texts.includes(input.dataset.id); });
+    const any = answers.texts.length > 0;
+    $('next-texts').disabled = !any;
+    $('next-texts').textContent = any ? 'Next' : 'Keep at least one on';
   }
 
   // ---------- talking to the server ----------
@@ -329,7 +370,7 @@
     $('bills-intro').textContent = mine.length ? 'Yours come first' : 'Tap one to learn it, a day at a time or all at once';
     $('bills-status').textContent = billsMessage();
     $('bills-retry').hidden = !(cfg.ENDPOINT && billsState.status === 'failed' && !billsState.list.length);
-    $('bills-signup').textContent = mine.length ? 'Pick other topics' : 'Get these by text';
+    $('bills-signup').textContent = mine.length ? 'Change my topics or texts' : 'Get these by text';
     $('bill-list').replaceChildren(...(billsState.list.length ? billGroups() : []).map((group) => {
       const section = el('section', 'bill-group' + (group.mine ? ' mine' : ''));
       const title = el('h2');
@@ -659,7 +700,7 @@
 
   function clearErrors() {
     Object.keys(FIELD_INPUTS).forEach((code) => setFieldError(code, ''));
-    ['form', 'topics'].forEach((name) => { $('err-' + name).textContent = ''; });
+    ['form', 'topics', 'texts'].forEach((name) => { $('err-' + name).textContent = ''; });
   }
 
   // ---------- sending ----------
@@ -684,6 +725,7 @@
       phone: normalPhone(value('phone')),
       email: value('email'),
       topics: answers.topics.slice(),
+      texts: answers.texts.slice(),
       consent: $('ok').checked,
       consentVersion: cfg.CONSENT_VERSION,
       source: sourceTag(),
@@ -742,6 +784,7 @@
     result = {
       first: payload.firstName,
       topics: payload.topics,
+      texts: payload.texts,
       textsLive: data.textsLive === true,
       needsStart: data.needsStart === true,
       hello: data.hello === true
@@ -752,6 +795,7 @@
     $('form').reset();
     $('topic-line').textContent = '';
     paintTopics();
+    paintChoices();
     paintSend();
     window.history.replaceState(null, '', '#in');
     currentStep = null;
@@ -789,7 +833,7 @@
   function doneLine() {
     if (result.needsStart) return 'Texts are off for your number. To get them again, text START to the number our texts came from, then sign up here again.';
     if (!result.textsLive) return "Texts start soon. Until then, your bills are ready to read here.";
-    return (result.hello ? 'Watch for a hello from us in the next minute.' : 'Your topics are saved.') + (hasBills() ? '' : " We're still working on the bills in your topics. We'll text you as soon as they're ready.");
+    return (result.hello ? 'Watch for a hello from us in the next minute.' : 'Your choices are saved.') + (hasBills() || !result.texts.includes('lessons') ? '' : " We're still working on the bills in your topics. We'll text you as soon as they're ready.");
   }
 
   function fitTitle() {
@@ -844,7 +888,8 @@
 
   function renderDone() {
     $('in-title').textContent = "You're in, " + result.first;
-    const texting = result.textsLive && !result.needsStart && hasBills();
+    const texting = result.textsLive && !result.needsStart && hasBills() && result.texts.includes('lessons');
+    $('in-capitol').hidden = !result.texts.includes('capitol');
     $('board-wrap').hidden = !texting;
     if (texting) flapBoard($('board'), nextSendDay());
     $('in-line').textContent = doneLine();
@@ -970,6 +1015,7 @@
   }
 
   buildTopics();
+  buildChoices();
   buildConsent();
   listen();
   setUpInstall();

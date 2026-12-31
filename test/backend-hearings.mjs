@@ -343,7 +343,7 @@ test('show what sends next lists alerts waiting to go and waiting on approval', 
   join(fakes, app);
   app.menuShowNext();
   const text = fakes.alerts.at(-1);
-  assert.match(text, /Hearing alerts waiting to go[^\n]*\n- Tue Feb 9 8:00 AM, House Example Committee \(HB 9001\): 1/);
+  assert.match(text, /Hearing alerts and invitations waiting to go[^\n]*\n- Tue Feb 9 8:00 AM, House Example Committee \(HB 9001\): 1/);
   assert.match(text, /Hearings waiting on approval or a fix:\n- HB 9001 2027-03-01 08:00: the hearing is not approved/);
 });
 

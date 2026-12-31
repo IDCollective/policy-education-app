@@ -64,8 +64,12 @@ var BILLS_CACHE_SECONDS = 300;
 // Twilio's code for a number that replied STOP.
 var STOPPED_STATUS = 'error 21610';
 
+// What a person can turn on or off. The labels match the app.
+var TEXT_CHOICES = ['lessons', 'hearings', 'assemblies', 'capitol'];
+var CHOICE_WORDS = { lessons: 'a weekday bill lesson', hearings: 'hearing alerts', assemblies: "It's Assembly! invites", capitol: 'Capitol meetups' };
+
 var TABS = [
-  { name: 'People', headers: ['person_id', 'first_name', 'last_initial', 'phone_e164', 'email', 'speak_mode', 'zip', 'topics', 'available_dates', 'source', 'created_at', 'status', 'visits_attended', 'last_active_at'] },
+  { name: 'People', headers: ['person_id', 'first_name', 'last_initial', 'phone_e164', 'email', 'speak_mode', 'zip', 'topics', 'available_dates', 'source', 'created_at', 'status', 'visits_attended', 'last_active_at', 'texts'] },
   { name: 'Consent', headers: ['person_id', 'phone_e164', 'consent_text_version', 'consent_text', 'consent_checked', 'page_url', 'created_at', 'opted_out_at'] },
   { name: 'Visits', headers: ['visit_id', 'date', 'type', 'start_time', 'end_time', 'meeting_point', 'topics', 'default_bill_id', 'default_legislator_id', 'meeting_list', 'seat_limit', 'status', 'transport_amount'] },
   { name: 'Roster', headers: ['visit_id', 'person_id', 'state', 'held_at', 'matched_at', 'replied_at', 'calendar_invite_id', 'wants_support_call', 'going_with'] },
@@ -75,6 +79,7 @@ var TABS = [
   { name: 'Bills', headers: ['bill_id', 'topic', 'priority', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url', 'history_url', 'text_version', 'approval', 'approved_at', 'note', 'matches'] },
   { name: 'BillTexts', headers: ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body', 'bill_words', 'bill_words_where', 'plain_words', 'approval', 'approved_at', 'note'] },
   { name: 'Hearings', headers: ['bill_id', 'chamber', 'committee', 'date', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'approval', 'approved_at', 'note', 'video', 'video_url', 'starts_later', 'state', 'added_by', 'missed'] },
+  { name: 'Invites', headers: ['invite_id', 'kind', 'date', 'time', 'body', 'approval', 'approved_at', 'note'] },
   { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] }
 ];
 
@@ -85,7 +90,7 @@ var TEXT_COLUMNS = ['person_id', 'first_name', 'last_initial', 'phone_e164', 'em
   'calendar_invite_id', 'going_with', 'text_id', 'direction', 'body', 'twilio_sid', 'key', 'value', 'where', 'what_happened',
   'bill_id', 'topic', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url',
   'video', 'video_url', 'starts_later', 'added_by', 'history_url', 'text_version', 'approval', 'note', 'kind', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body',
-  'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url'];
+  'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'texts', 'invite_id'];
 
 var SETTINGS_DEFAULTS = [
   ['texts_live', 'no', 'yes sends real text messages through Twilio'],
@@ -205,6 +210,10 @@ function validateSignup(data, requireEmail, visitsOpen) {
   if (!topics || topics.length < 1 || topics.length > MAX_TOPICS ||
       !topics.every(function (t) { return known.indexOf(t) !== -1; })) return bad('topics', 'topics');
 
+  // A page saved before the choices existed does not send them, and means everything.
+  var texts = data.texts === undefined ? TEXT_CHOICES.slice() : Array.isArray(data.texts) && data.texts.length <= 20 ? uniqueStrings(data.texts) : null;
+  if (!texts || !texts.length || !texts.every(function (t) { return TEXT_CHOICES.indexOf(t) !== -1; })) return bad('texts', 'texts');
+
   var speakMode = '', visitIds = [];
   if (visitsOpen) {
     if (SPEAK_MODES.indexOf(data.speakMode) === -1) return bad('speak_mode', 'speakMode');
@@ -218,7 +227,7 @@ function validateSignup(data, requireEmail, visitsOpen) {
   return {
     value: {
       requestId: data.requestId, firstName: first, lastInitial: initial, phone: phone, email: email,
-      topics: topics, speakMode: speakMode, visitIds: visitIds,
+      topics: topics, texts: textChoices(texts.join(',')), speakMode: speakMode, visitIds: visitIds,
       source: cleanSource(data.source), pageUrl: cleanLine(data.pageUrl, 500)
     }
   };
@@ -231,6 +240,13 @@ function mergeTopics(existing, added) {
 
 function splitList(v) {
   return String(v === undefined || v === null ? '' : v).split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+// Which kinds of texts a person gets, in one order. Blank means all of them, so an old row keeps working.
+// "none" or a word nobody knows means none, never all.
+function textChoices(v) {
+  var list = splitList(v).map(function (t) { return t.toLowerCase(); });
+  return list.length ? TEXT_CHOICES.filter(function (t) { return list.indexOf(t) !== -1; }) : TEXT_CHOICES.slice();
 }
 
 // Accepts 2027-01-19 or 1/19/2027. Returns '' for anything else.
@@ -316,21 +332,27 @@ function topicLabels(ids) {
     .map(function (t) { return t.label; });
 }
 
-function welcomeBillsText(first, topicIds, siteUrl) {
-  function build(about) {
-    return "Hi " + first + ", it's " + ORG_NAME + ". We'll text you about AI bills on " + about +
-      '. Read them any time: ' + (siteUrl || DEFAULT_SITE_URL) + ' Reply STOP to opt out, HELP for help.';
-  }
-  var text = build(joinWords(topicLabels(topicIds)) || 'your topics');
-  return text.length < TEXT_LIMIT ? text : build('your topics');
+function choiceWords(texts) {
+  return joinWords((texts || TEXT_CHOICES).map(function (t) { return CHOICE_WORDS[t]; }));
 }
 
-function billsEmail(first, topicIds, siteUrl, textsLive, needsStart) {
+function welcomeBillsText(first, topicIds, siteUrl, texts) {
+  function build(about) {
+    return "Hi " + first + ", it's " + ORG_NAME + '. You signed up for ' + choiceWords(texts) + '.' + about +
+      ' Read the bills or change your texts: ' + (siteUrl || DEFAULT_SITE_URL) + ' Reply STOP to opt out, HELP for help.';
+  }
+  var text = build(' Topics: ' + joinWords(topicLabels(topicIds)) + '.');
+  return text.length < TEXT_LIMIT ? text : build('');
+}
+
+function billsEmail(first, topicIds, siteUrl, textsLive, needsStart, texts) {
   var lines = ['Hi ' + first + ',', '',
     "It's " + ORG_NAME + ". You're signed up to learn about AI bills on " + (joinWords(topicLabels(topicIds)) || 'your topics') + '.', ''];
   if (needsStart) lines.push('Texts are off for your number. To get them again, text START to the number our texts came from, then sign up again.');
-  else if (textsLive) lines.push("We'll text you one short lesson on weekdays, and a note when a bill on your topics gets a hearing.");
-  lines.push('Read the bills any time: ' + (siteUrl || DEFAULT_SITE_URL), "In March, we'll invite you to visit the Capitol with us. Coming along is up to you.", '');
+  else lines.push((textsLive ? "We'll text you: " : 'When texts start, you\'ll get: ') + choiceWords(texts) + '. To change that, sign up again in the app with the same number.');
+  lines.push('Read the bills any time: ' + (siteUrl || DEFAULT_SITE_URL));
+  if (!texts || texts.indexOf('capitol') !== -1) lines.push("In March, we'll invite you to visit the Capitol with us. Coming along is up to you.");
+  lines.push('');
   return { subject: "You're signed up", body: lines.join('\n') };
 }
 
@@ -535,6 +557,22 @@ function hearingOffText(h, billIds) {
   return text.length < TEXT_LIMIT ? text : build(billIds.length + ' bills you follow', false);
 }
 
+// ---------- invitations ----------
+
+// "it" is one row of the Invites tab. Returns what stops it from sending, or ''.
+function inviteProblem(it) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9 \-]{0,39}$/.test(it.id)) return 'invite_id must be a short name like assembly-march, with letters, numbers and dashes';
+  if (it.kind !== 'assembly' && it.kind !== 'capitol') return 'kind must be assembly or capitol';
+  if (!it.date) return 'the date cannot be read';
+  if (!it.time) return 'the time cannot be read';
+  if (!it.body) return 'it has no body';
+  if (it.body.indexOf(BODY_PREFIX) !== 0) return 'the body must start with "' + BODY_PREFIX.trim() + '"';
+  if (!/Reply STOP to opt out\.?$/.test(it.body)) return 'the body must end with "Reply STOP to opt out."';
+  if (it.body.length > LESSON_LIMIT) return 'the body is ' + it.body.length + ' characters, and the limit is ' + LESSON_LIMIT;
+  if (!GSM_TEXT.test(it.body)) return 'the body has a character that does not fit a text, such as a curly quote, a long dash or an emoji';
+  return '';
+}
+
 // Compares versions like 2, 10, 2027-01-05 or 2027-01-05.2 by their numbers.
 function newerVersion(a, b) {
   var x = String(a).match(/\d+|\D+/g) || [], y = String(b).match(/\d+|\D+/g) || [];
@@ -625,4 +663,4 @@ function scrubMessage(message) {
     .slice(0, 200);
 }
 
-if (typeof module !== 'undefined') module.exports = { TIME_ZONE, CALENDAR_NAME, CONSENT_VERSION, CONSENT_TEXT, TOPICS, TABS, TEXT_COLUMNS, SETTINGS_DEFAULTS, MAX_BODY_BYTES, TEXT_LIMIT, TEST_PHONE, seedVisits, parseYes, utf8Length, normalizePhone, safeCell, cleanSource, looksLikeName, validateSignup, mergeTopics, parseDateText, parseTimeText, shortDate, clockTime, welcomeText, confirmationEmail, eventTitle, eventDescription, scrubMessage, TEXT_KINDS, BODY_PREFIX, joinWords, welcomeBillsText, billsEmail, billKey, billIdText, BILL_ID_PATTERN, hasLink, priorityNumber, isCapitolUrl, textProblem, lessonStart, LESSON_LIMIT, lessonProblem, isSourceUrl, hearingProblem, hearingKey, hearingKind, hearingAlertText, hearingOffText, lessonLink, inAlertWindow, MONTH_LIMIT, chooseText, inSendWindow, nextSendDate, newerVersion, checkBillSeed };
+if (typeof module !== 'undefined') module.exports = { TIME_ZONE, CALENDAR_NAME, CONSENT_VERSION, CONSENT_TEXT, TOPICS, TABS, TEXT_COLUMNS, SETTINGS_DEFAULTS, MAX_BODY_BYTES, TEXT_LIMIT, TEST_PHONE, seedVisits, parseYes, utf8Length, normalizePhone, safeCell, cleanSource, looksLikeName, validateSignup, mergeTopics, parseDateText, parseTimeText, shortDate, clockTime, welcomeText, confirmationEmail, eventTitle, eventDescription, scrubMessage, TEXT_KINDS, BODY_PREFIX, joinWords, welcomeBillsText, billsEmail, billKey, billIdText, BILL_ID_PATTERN, hasLink, priorityNumber, isCapitolUrl, textProblem, lessonStart, LESSON_LIMIT, lessonProblem, isSourceUrl, hearingProblem, hearingKey, hearingKind, hearingAlertText, hearingOffText, TEXT_CHOICES, textChoices, inviteProblem, lessonLink, inAlertWindow, MONTH_LIMIT, chooseText, inSendWindow, nextSendDate, newerVersion, checkBillSeed };

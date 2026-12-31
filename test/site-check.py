@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SITE, SHOTS = ROOT / 'site', ROOT / 'test/shots'
 ENDPOINT = 'https://script.google.com/macros/s/test/exec'
-STEPS = ['start', 'support', 'topics', 'how', 'you', 'in', 'bills', 'bill']
+STEPS = ['start', 'support', 'topics', 'how', 'texts', 'you', 'in', 'bills', 'bill']
 FAILS = []
 CHECKS = [0]
 
@@ -151,6 +151,7 @@ def walk(page, hook=lambda name: None, name='Maria', email='maria@example.org', 
     for t in topics: page.click(f'.topic[data-id="{t}"]')
     hook('topics'); page.click('#next-topics')
     step(page, 'how'); hook('how'); page.click('#step-how .cut')
+    step(page, 'texts'); hook('texts'); page.click('#step-texts .cut')
     step(page, 'you')
     fill(page, name, email)
     hook('you')
@@ -198,7 +199,12 @@ with sync_playwright() as p:
     page.click('#next-topics'); step(page, 'how')
     check(page.evaluate('document.activeElement.tagName') == 'H1', 'focus moves to heading')
     page.go_back(); step(page, 'topics'); page.go_forward(); step(page, 'how')
-    page.click('#step-how .cut'); step(page, 'you')
+    page.click('#step-how .cut'); step(page, 'texts')
+    check(page.locator('#choices input:checked').count() == 4, 'every kind of text starts on')
+    for k in ('lessons', 'hearings', 'assemblies', 'capitol'): page.uncheck(f'#choices input[data-id={k}]')
+    check(page.is_disabled('#next-texts') and page.inner_text('#next-texts') == 'Keep at least one on', 'texts disabled')
+    for k in ('hearings', 'assemblies', 'capitol', 'lessons'): page.check(f'#choices input[data-id={k}]')
+    page.click('#step-texts .cut'); step(page, 'you')
     check(page.is_disabled('#send'), 'send disabled')
     page.fill('#first', 'Zelda'); page.fill('#last', 'q'); page.fill('#phone', '5125550142'); page.fill('#email', 'z@example.org')
     check(page.is_disabled('#send'), 'send disabled without check')
@@ -210,7 +216,7 @@ with sync_playwright() as p:
     check(page.input_value('#first') == '' and page.input_value('#phone') == '' and page.input_value('#email') == '', 'contact cleared on reload')
     page.goto(BASE + '?from=flyer_1!-<b>#topics'); step(page, 'topics')
     check(page.locator('.topic[aria-pressed="true"]').count() == 3, 'topics kept after reload')
-    page.click('#next-topics'); page.click('#step-how .cut'); step(page, 'you'); fill(page); send(page)
+    page.click('#next-topics'); page.click('#step-how .cut'); page.click('#step-texts .cut'); step(page, 'you'); fill(page); send(page)
     body = fake.posts[-1]
     check(body['phone'] == '+15125550142' and body['lastInitial'] == 'G' and body['source'] == 'flyer1-b', f'payload {body}')
     check(body['consent'] is True and body['consentVersion'] == '2026-12-31' and 'visitIds' not in body and body['topics'] == ['jobs', 'labels', 'insurance'] and body['website'] == '' and '?' not in body['pageUrl'], 'payload rest')
@@ -356,7 +362,7 @@ with sync_playwright() as p:
     page = open_page(browser, Fake()); walk(page, topics=('pricing', 'jobs', 'checking-ai')); send(page); page.click('#step-in [data-go=bills]'); step(page, 'bills')
     heads = page.locator('.bill-group h2').all_inner_texts()
     check(heads == ['Pricing and rent', 'Jobs', 'Checking AI', 'Data centers'], f'order {heads}')
-    check('Nothing here yet' in page.locator('.bill-group').nth(1).inner_text() and page.inner_text('#bills-signup') == 'Pick other topics', 'own topics')
+    check('Nothing here yet' in page.locator('.bill-group').nth(1).inner_text() and page.inner_text('#bills-signup') == 'Change my topics or texts', 'own topics')
     page.reload(); step(page, 'bills'); check(page.locator('.bill-group.mine').count() == 3, 'topics remembered')
     done(page, 'mine')
 
@@ -389,7 +395,7 @@ with sync_playwright() as p:
     def press(selector, key='Enter'):
         tab_to(selector); page.keyboard.press(key)
     press('#step-start .cut'); step(page, 'support'); press('#step-support .cut'); step(page, 'topics')
-    press('.topic[data-id="pricing"]', 'Space'); press('#next-topics'); step(page, 'how'); press('#step-how .cut'); step(page, 'you')
+    press('.topic[data-id="pricing"]', 'Space'); press('#next-topics'); step(page, 'how'); press('#step-how .cut'); step(page, 'texts'); press('#step-texts .cut'); step(page, 'you')
     for sel, text in (('#first', 'Kay'), ('#last', 'B'), ('#phone', '512-555-0142'), ('#email', '')):
         tab_to(sel); page.keyboard.type(text)
     press('#ok', 'Space'); press('#send'); step(page, 'in'); tab_to('#step-in [data-share]'); press('#step-in .cut'); step(page, 'bills'); press('.bill-row'); page.wait_for_selector('#step-bill:not([hidden])'); tab_to('#bill-url')

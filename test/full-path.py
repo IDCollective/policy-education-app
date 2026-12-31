@@ -11,7 +11,7 @@ URL = 'http://localhost:' + PORT
 def state():
     return json.load(urllib.request.urlopen(URL + '/__state'))
 
-def sign_up(browser, first, last, phone, email, topics, query=''):
+def sign_up(browser, first, last, phone, email, topics, query='', off=()):
     page = browser.new_page(viewport={'width': 390, 'height': 844})
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -19,6 +19,8 @@ def sign_up(browser, first, last, phone, email, topics, query=''):
     page.click('#step-start .cut'); page.click('#step-support .cut')
     for topic in topics: page.click(f'.topic[data-id={topic}]')
     page.click('#next-topics'); page.click('#step-how .cut')
+    for kind in off: page.uncheck(f'#choices input[data-id={kind}]')
+    page.click('#step-texts .cut')
     page.fill('#first', first); page.fill('#last', last); page.fill('#phone', phone); page.fill('#email', email)
     page.check('#ok'); page.click('#send')
     return page, errors
@@ -68,10 +70,18 @@ try:
         assert len(texts) == 1 and 'Education' in texts[0]['Body'] and 'STOP' in texts[0]['Body'] and len(texts[0]['Body']) < 320, texts
         assert len(state()['tabs']['People']) == 2
 
+        # Someone who only wants the alerts keeps them, and is told no lesson is coming.
+        page, only = sign_up(browser, 'Ana', 'P', '512 555 0166', '', ['jobs'], off=['lessons'])
+        page.wait_for_selector('#step-in:not([hidden])')
+        ana = next(r for r in state()['tabs']['People'] if r['first_name'] == 'Ana')
+        assert ana['texts'] == 'hearings, assemblies, capitol' and not page.is_visible('#board') and page.is_visible('#in-capitol'), ana
+        assert "hearing alerts, It's Assembly! invites and Capitol meetups." in state()['texts'][-1]['Body'], state()['texts'][-1]
+        more += only
+
         # A web address as a name is stopped with a plain message, and nothing is saved.
         page, even_more = sign_up(browser, 'win at bit.ly', 'x', '512 555 0177', 'a@example.org', ['jobs'])
         page.wait_for_function("document.getElementById('err-first_name').textContent !== ''")
-        assert len(state()['tabs']['People']) == 2
+        assert len(state()['tabs']['People']) == 3
         assert not (errors + more + even_more)
         browser.close()
     print('Full path: all good')

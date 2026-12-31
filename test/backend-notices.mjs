@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFakes, loadBackend, tab, setCell } from './fakes.mjs';
+import { createFakes, loadBackend, tab, setCell, formatDate } from './fakes.mjs';
 import { sampleBills } from './dev-server.mjs';
 
 const read = (name) => new TextDecoder('windows-1252').decode(readFileSync(new URL('./notices/' + name, import.meta.url)));
@@ -33,7 +33,14 @@ function start({ now = FRIDAY, pages = { [HOUSE]: PAGE('C4502025042308001.HTM'),
   return { fakes, app };
 }
 const texts = (fakes) => fakes.fetches.map((f) => f.options.payload.Body).filter((b) => /hearing/.test(b));
-const later = (fakes, app, hours = 1) => { for (let i = 0; i < hours; i++) { fakes.clock.at += 3600000; app.hourlyTick(); } };
+// Runs every hour until that many more checks of the notices have come round, at 9 and 16 in Austin.
+const later = (fakes, app, checks = 1) => {
+  for (let done = 0; done < checks;) {
+    fakes.clock.at += 3600000;
+    app.hourlyTick();
+    if (['09', '16'].includes(formatDate(new Date(fakes.clock.at), 'America/Chicago', 'HH'))) done++;
+  }
+};
 
 test('real notices are read right', () => {
   const h = app0.parseNotice(read('C4502025042308001.HTM'), NOTICE);
@@ -145,6 +152,9 @@ test('a bill dropped from the agenda is off only after two looks', () => {
   assert.equal(tab(fakes, 'Hearings')[0].state, 'on');
   later(fakes, app, 1);
   assert.equal(tab(fakes, 'Hearings')[0].state, 'off');
+  // Read at 9, and texts start at 10.
+  fakes.clock.at += 3600000;
+  app.hourlyTick();
   assert.match(texts(fakes).at(-1), /off the schedule/);
 });
 
@@ -170,4 +180,23 @@ test('a posted notice that names only a matching bill is added and texted', () =
   assert.equal(tab(fakes, 'Hearings')[0].bill_id, 'HB 842');
   assert.equal(texts(fakes).length, 1);
   assert.match(texts(fakes)[0], /: HB 842 \(matches HB 9001\) has a Texas House hearing/);
+});
+
+test('notices are read at 9 and 16 Austin time only, and a failed check is tried twice more', () => {
+  const { fakes, app } = start();
+  const lists = () => fakes.reads.filter((r) => r.url === HOUSE).length;
+  app.hourlyTick();
+  assert.equal(lists(), 1);
+  const hours = [];
+  for (let h = 0; h < 48; h++) {
+    const before = lists();
+    fakes.clock.at += 3600000;
+    app.hourlyTick();
+    if (lists() > before) hours.push(formatDate(new Date(fakes.clock.at), 'America/Chicago', 'HH'));
+  }
+  assert.deepEqual(hours, ['16', '09', '16', '09']);
+  fakes.pages[HOUSE] = 'We are down';
+  const before = lists();
+  for (let h = 0; h < 14; h++) { fakes.clock.at += 3600000; app.hourlyTick(); }
+  assert.equal(lists() - before, 3);
 });

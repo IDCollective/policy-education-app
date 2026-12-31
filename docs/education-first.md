@@ -129,7 +129,7 @@ Real texts must keep these shapes, or phone companies can block them.
 
 ## Hearings come in on their own (December 31, 2026)
 
-Dominique does not type in hearings. Every hour from 6am to 10pm the Sheet reads the Legislature's upcoming meetings pages for both chambers, opens each notice, and adds a Hearings row for every bill on the Bills tab that is on the agenda. Those rows are approved by themselves, because the wording comes only from the official notice. Alerts still need the bill to be approved and texts to be live.
+Dominique does not type in hearings. At 9am and 4pm Austin time the Sheet reads the Legislature's upcoming meetings pages for both chambers, opens each notice, and adds a Hearings row for every bill on the Bills tab that is on the agenda. Those rows are approved by themselves, because the wording comes only from the official notice. Alerts still need the bill to be approved and texts to be live.
 
 - Only notices titled public hearing count. Formal meetings take no testimony, so they are skipped.
 - A new time updates the row and sends a new text. A cancelled hearing leaves the app, and people who were told about it get a text saying it is off.
@@ -141,3 +141,10 @@ Dominique does not type in hearings. Every hour from 6am to 10pm the Sheet reads
 ## Testifying (checked against notices and rules, December 31, 2026)
 
 Anyone can sign up to testify in person. Some hearings also let the public sign up online and testify by video (the 2025 redistricting hearings in both chambers did). The app says so for a hearing only when its own notice does. House and Senate rules for 2027 get set in January, so check this page again then.
+
+## Choosing texts (December 31, 2026)
+
+- People has a `texts` column: any of `lessons`, `hearings`, `assemblies`, `capitol`, separated by commas. Blank means all four. The sign-up sends `texts`; signing up again replaces it. At least one has to stay on, because STOP is how someone ends everything.
+- Lessons go only to people with `lessons`, hearing alerts only to people with `hearings`.
+- `Invites` tab: invite_id, kind (`assembly` or `capitol`), date, time, body, approval, approved_at, note. An approved row goes once to each active person with `assemblies` or `capitol`, 10:00 to 19:59 on any day until its date and time pass. It leaves a Sends row with kind `invite` and counts toward the 30 a month.
+- The consent wording did not change.

@@ -65,8 +65,12 @@ var BILLS_CACHE_SECONDS = 300;
 // Twilio's code for a number that replied STOP.
 var STOPPED_STATUS = 'error 21610';
 
+// What a person can turn on or off. The labels match the app.
+var TEXT_CHOICES = ['lessons', 'hearings', 'assemblies', 'capitol'];
+var CHOICE_WORDS = { lessons: 'a weekday bill lesson', hearings: 'hearing alerts', assemblies: "It's Assembly! invites", capitol: 'Capitol meetups' };
+
 var TABS = [
-  { name: 'People', headers: ['person_id', 'first_name', 'last_initial', 'phone_e164', 'email', 'speak_mode', 'zip', 'topics', 'available_dates', 'source', 'created_at', 'status', 'visits_attended', 'last_active_at'] },
+  { name: 'People', headers: ['person_id', 'first_name', 'last_initial', 'phone_e164', 'email', 'speak_mode', 'zip', 'topics', 'available_dates', 'source', 'created_at', 'status', 'visits_attended', 'last_active_at', 'texts'] },
   { name: 'Consent', headers: ['person_id', 'phone_e164', 'consent_text_version', 'consent_text', 'consent_checked', 'page_url', 'created_at', 'opted_out_at'] },
   { name: 'Visits', headers: ['visit_id', 'date', 'type', 'start_time', 'end_time', 'meeting_point', 'topics', 'default_bill_id', 'default_legislator_id', 'meeting_list', 'seat_limit', 'status', 'transport_amount'] },
   { name: 'Roster', headers: ['visit_id', 'person_id', 'state', 'held_at', 'matched_at', 'replied_at', 'calendar_invite_id', 'wants_support_call', 'going_with'] },
@@ -76,6 +80,7 @@ var TABS = [
   { name: 'Bills', headers: ['bill_id', 'topic', 'priority', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url', 'history_url', 'text_version', 'approval', 'approved_at', 'note', 'matches'] },
   { name: 'BillTexts', headers: ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body', 'bill_words', 'bill_words_where', 'plain_words', 'approval', 'approved_at', 'note'] },
   { name: 'Hearings', headers: ['bill_id', 'chamber', 'committee', 'date', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'approval', 'approved_at', 'note', 'video', 'video_url', 'starts_later', 'state', 'added_by', 'missed'] },
+  { name: 'Invites', headers: ['invite_id', 'kind', 'date', 'time', 'body', 'approval', 'approved_at', 'note'] },
   { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] }
 ];
 
@@ -86,7 +91,7 @@ var TEXT_COLUMNS = ['person_id', 'first_name', 'last_initial', 'phone_e164', 'em
   'calendar_invite_id', 'going_with', 'text_id', 'direction', 'body', 'twilio_sid', 'key', 'value', 'where', 'what_happened',
   'bill_id', 'topic', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url',
   'video', 'video_url', 'starts_later', 'added_by', 'history_url', 'text_version', 'approval', 'note', 'kind', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body',
-  'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url'];
+  'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'texts', 'invite_id'];
 
 var SETTINGS_DEFAULTS = [
   ['texts_live', 'no', 'yes sends real text messages through Twilio'],
@@ -206,6 +211,10 @@ function validateSignup(data, requireEmail, visitsOpen) {
   if (!topics || topics.length < 1 || topics.length > MAX_TOPICS ||
       !topics.every(function (t) { return known.indexOf(t) !== -1; })) return bad('topics', 'topics');
 
+  // A page saved before the choices existed does not send them, and means everything.
+  var texts = data.texts === undefined ? TEXT_CHOICES.slice() : Array.isArray(data.texts) && data.texts.length <= 20 ? uniqueStrings(data.texts) : null;
+  if (!texts || !texts.length || !texts.every(function (t) { return TEXT_CHOICES.indexOf(t) !== -1; })) return bad('texts', 'texts');
+
   var speakMode = '', visitIds = [];
   if (visitsOpen) {
     if (SPEAK_MODES.indexOf(data.speakMode) === -1) return bad('speak_mode', 'speakMode');
@@ -219,7 +228,7 @@ function validateSignup(data, requireEmail, visitsOpen) {
   return {
     value: {
       requestId: data.requestId, firstName: first, lastInitial: initial, phone: phone, email: email,
-      topics: topics, speakMode: speakMode, visitIds: visitIds,
+      topics: topics, texts: textChoices(texts.join(',')), speakMode: speakMode, visitIds: visitIds,
       source: cleanSource(data.source), pageUrl: cleanLine(data.pageUrl, 500)
     }
   };
@@ -232,6 +241,13 @@ function mergeTopics(existing, added) {
 
 function splitList(v) {
   return String(v === undefined || v === null ? '' : v).split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+// Which kinds of texts a person gets, in one order. Blank means all of them, so an old row keeps working.
+// "none" or a word nobody knows means none, never all.
+function textChoices(v) {
+  var list = splitList(v).map(function (t) { return t.toLowerCase(); });
+  return list.length ? TEXT_CHOICES.filter(function (t) { return list.indexOf(t) !== -1; }) : TEXT_CHOICES.slice();
 }
 
 // Accepts 2027-01-19 or 1/19/2027. Returns '' for anything else.
@@ -317,21 +333,27 @@ function topicLabels(ids) {
     .map(function (t) { return t.label; });
 }
 
-function welcomeBillsText(first, topicIds, siteUrl) {
-  function build(about) {
-    return "Hi " + first + ", it's " + ORG_NAME + ". We'll text you about AI bills on " + about +
-      '. Read them any time: ' + (siteUrl || DEFAULT_SITE_URL) + ' Reply STOP to opt out, HELP for help.';
-  }
-  var text = build(joinWords(topicLabels(topicIds)) || 'your topics');
-  return text.length < TEXT_LIMIT ? text : build('your topics');
+function choiceWords(texts) {
+  return joinWords((texts || TEXT_CHOICES).map(function (t) { return CHOICE_WORDS[t]; }));
 }
 
-function billsEmail(first, topicIds, siteUrl, textsLive, needsStart) {
+function welcomeBillsText(first, topicIds, siteUrl, texts) {
+  function build(about) {
+    return "Hi " + first + ", it's " + ORG_NAME + '. You signed up for ' + choiceWords(texts) + '.' + about +
+      ' Read the bills or change your texts: ' + (siteUrl || DEFAULT_SITE_URL) + ' Reply STOP to opt out, HELP for help.';
+  }
+  var text = build(' Topics: ' + joinWords(topicLabels(topicIds)) + '.');
+  return text.length < TEXT_LIMIT ? text : build('');
+}
+
+function billsEmail(first, topicIds, siteUrl, textsLive, needsStart, texts) {
   var lines = ['Hi ' + first + ',', '',
     "It's " + ORG_NAME + ". You're signed up to learn about AI bills on " + (joinWords(topicLabels(topicIds)) || 'your topics') + '.', ''];
   if (needsStart) lines.push('Texts are off for your number. To get them again, text START to the number our texts came from, then sign up again.');
-  else if (textsLive) lines.push("We'll text you one short lesson on weekdays, and a note when a bill on your topics gets a hearing.");
-  lines.push('Read the bills any time: ' + (siteUrl || DEFAULT_SITE_URL), "In March, we'll invite you to visit the Capitol with us. Coming along is up to you.", '');
+  else lines.push((textsLive ? "We'll text you: " : 'When texts start, you\'ll get: ') + choiceWords(texts) + '. To change that, sign up again in the app with the same number.');
+  lines.push('Read the bills any time: ' + (siteUrl || DEFAULT_SITE_URL));
+  if (!texts || texts.indexOf('capitol') !== -1) lines.push("In March, we'll invite you to visit the Capitol with us. Coming along is up to you.");
+  lines.push('');
   return { subject: "You're signed up", body: lines.join('\n') };
 }
 
@@ -534,6 +556,22 @@ function hearingOffText(h, billIds) {
   }
   var text = build(joinWords(billIds), billIds.length === 1);
   return text.length < TEXT_LIMIT ? text : build(billIds.length + ' bills you follow', false);
+}
+
+// ---------- invitations ----------
+
+// "it" is one row of the Invites tab. Returns what stops it from sending, or ''.
+function inviteProblem(it) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9 \-]{0,39}$/.test(it.id)) return 'invite_id must be a short name like assembly-march, with letters, numbers and dashes';
+  if (it.kind !== 'assembly' && it.kind !== 'capitol') return 'kind must be assembly or capitol';
+  if (!it.date) return 'the date cannot be read';
+  if (!it.time) return 'the time cannot be read';
+  if (!it.body) return 'it has no body';
+  if (it.body.indexOf(BODY_PREFIX) !== 0) return 'the body must start with "' + BODY_PREFIX.trim() + '"';
+  if (!/Reply STOP to opt out\.?$/.test(it.body)) return 'the body must end with "Reply STOP to opt out."';
+  if (it.body.length > LESSON_LIMIT) return 'the body is ' + it.body.length + ' characters, and the limit is ' + LESSON_LIMIT;
+  if (!GSM_TEXT.test(it.body)) return 'the body has a character that does not fit a text, such as a curly quote, a long dash or an emoji';
+  return '';
 }
 
 // Compares versions like 2, 10, 2027-01-05 or 2027-01-05.2 by their numbers.
@@ -945,6 +983,7 @@ function saveSignup_(ss, settings, input, isTest) {
     last_initial: input.lastInitial,
     email: email,
     topics: topics.join(', '),
+    texts: input.texts.join(', '),
     last_active_at: now
   };
   // Before visits open, what a returning person saved earlier is left as it is.
@@ -1013,7 +1052,7 @@ function saveSignup_(ss, settings, input, isTest) {
   var texted = false;
   if (settings.textsLive && !isTest && (mayBeBack || (mayText && (visitsOpen || !welcomedRecently_(ss, input.phone)))) &&
       underMonthLimit_(ss, input.phone, personId)) {
-    var body = visitsOpen ? welcomeText(input.firstName, held, answer.invites) : welcomeBillsText(input.firstName, topics, settings.siteUrl);
+    var body = visitsOpen ? welcomeText(input.firstName, held, answer.invites) : welcomeBillsText(input.firstName, topics, settings.siteUrl, input.texts);
     var status = sendText_(ss, input.phone, body, personId).status;
     texted = true;
     answer.hello = status.indexOf('error') !== 0;
@@ -1030,7 +1069,7 @@ function saveSignup_(ss, settings, input, isTest) {
   if (!texted && email) {
     sendEmail_(settings, email, visitsOpen
       ? confirmationEmail(input.firstName, visits, answer.invites)
-      : billsEmail(input.firstName, topics, settings.siteUrl, settings.textsLive, answer.needsStart), personId);
+      : billsEmail(input.firstName, topics, settings.siteUrl, settings.textsLive, answer.needsStart, input.texts), personId);
   }
 
   cache.put(cacheKey, JSON.stringify(answer), REQUEST_MEMORY_SECONDS);
@@ -1045,7 +1084,7 @@ function welcomedRecently_(ss, phone) {
     return log.rows.some(function (r) {
       var at = log.get(r, 'at');
       return samePhone_(log.get(r, 'phone_e164'), phone) && isDate_(at) && at.getTime() > since &&
-        String(log.get(r, 'body')).indexOf("We'll text you about AI bills") !== -1 &&
+        String(log.get(r, 'body')).indexOf(ORG_NAME + '. You signed up for ') !== -1 &&
         String(log.get(r, 'status')).indexOf('error') !== 0;
     });
   } catch (err) {
@@ -1350,6 +1389,53 @@ function groupHearings_(rows, bills) {
   return list.sort(function (a, b) { return a.date + a.time + a.key < b.date + b.time + b.key ? -1 : 1; });
 }
 
+// ---------- invitations ----------
+
+// Assemblies and Capitol meetups. Dominique writes each one, and it goes once to everyone who wants that kind.
+function readInvites_(ss) {
+  if (!ss.getSheetByName('Invites')) return [];
+  var t = readTable_(ss, 'Invites', ['invite_id', 'kind', 'date', 'time', 'body', 'approval']);
+  var tz = ss.getSpreadsheetTimeZone(), time = timeReader_(t, tz), seen = Object.create(null);
+  return t.rows.map(function (r) {
+    var id = cellText_(t, r, 'invite_id'), kind = cellText_(t, r, 'kind').toLowerCase();
+    var it = {
+      row: r, table: t, id: id, key: billKey(id), kind: kind, choice: kind === 'assembly' ? 'assemblies' : 'capitol',
+      date: parseDateText(dateText_(t.get(r, 'date'), tz)), time: time(r, 'time'), body: cellText_(t, r, 'body'), approved: isApproved_(t, r)
+    };
+    it.problem = inviteProblem(it) || (seen[it.key] ? 'another row has the same invite_id' : '');
+    seen[it.key] = true;
+    it.label = (kind === 'assembly' ? "It's Assembly! " : 'Capitol meetup ') + (it.date ? shortDate(it.date) : '') + ' ' + (it.time ? clockTime(it.time) : '') + ', ' + id;
+    return it;
+  });
+}
+
+function menuApproveInvite() {
+  var ui = SpreadsheetApp.getUi();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var here = activeRow_(ss, ['Invites'], 'invite_id');
+  if (!here) return ui.alert('Click a row on the Invites tab first.');
+  function find() { return readInvites_(ss).filter(function (x) { return x.row.row === here.row.row; })[0]; }
+  function words(x) { return [x.kind, x.date, x.time, x.body].join('\n'); }
+  var it = find();
+  if (!it) return ui.alert('Click a row on the Invites tab first.');
+  if (it.problem) return ui.alert('This invitation cannot be approved yet: ' + it.problem + '.');
+  if (it.date + ' ' + it.time <= austinMinute_()) return ui.alert('That date has already passed, so there is nothing to send.');
+  var people = readTable_(ss, 'People', ['person_id', 'status']);
+  var count = people.rows.filter(function (r) {
+    return cellText_(people, r, 'status').toLowerCase() === 'active' && !isTestRow_(people, r) && textChoices(people.get(r, 'texts')).indexOf(it.choice) !== -1;
+  }).length;
+  var choice = ui.alert('Are you sure you want to send this invitation?', it.label + '\n\n' + it.body +
+    '\n\nPeople who will get it: ' + count + '. It goes out between 10 AM and 8 PM, once to each person who wants ' + (it.kind === 'assembly' ? "It's Assembly! invites." : 'Capitol meetups.'), ui.ButtonSet.YES_NO);
+  if (choice !== ui.Button.YES) return ui.alert('Nothing was approved.');
+  var message = withLock_(function () {
+    var now = find();
+    if (!now || now.problem || words(now) !== words(it)) return 'The words changed while you were reading, so nothing was approved. Try again.';
+    writeCells_(now.table, now.row.row, [{ approval: 'approved', approved_at: new Date() }]);
+    return 'Approved.' + (readSettings_(ss).textsLive ? '' : ' Texts are off, so it waits until texts_live is yes.');
+  });
+  ui.alert(typeof message === 'string' ? message : 'The Sheet is busy. Try again in a minute.');
+}
+
 // ---------- reading hearing notices ----------
 
 // Returns { code, text }. code 0 means no answer.
@@ -1389,7 +1475,7 @@ function checkHearings_(started) {
   var notices = Object.create(null);
   for (var i = 0; i < urls.length; i++) {
     if (Date.now() - started >= READ_BUDGET_MS) {
-      summary.trouble.push('There were too many notices to read in one run, so some wait for the next hour.');
+      summary.trouble.push('There were too many notices to read in one run, so some wait for the next check.');
       break;
     }
     var got = readPage_(urls[i], 'windows-1252');
@@ -1401,7 +1487,7 @@ function checkHearings_(started) {
   }
 
   var done = withLock_(function () { applyNotices_(ss, notices, now, summary); return true; });
-  if (done !== true) summary.trouble.push('The Sheet was busy, so hearings wait for the next hour.');
+  if (done !== true) summary.trouble.push('The Sheet was busy, so hearings wait for the next check.');
   noteTrouble_(summary.trouble);
   return summary;
 }
@@ -1463,11 +1549,12 @@ function applyNotices_(ss, notices, now, summary) {
   if (summary.added || summary.changed || summary.off) forgetBills_();
 }
 
-// One bad hour is normal. Three in a row goes on the Problems tab.
+// One bad check is normal. Three in a row goes on the Problems tab.
 function noteTrouble_(trouble) {
   var props = PropertiesService.getScriptProperties();
   if (!trouble.length) {
     props.setProperty('HEARINGS_CHECKED_AT', austinMinute_());
+    props.setProperty('HEARINGS_DONE', hearingSlot_());
     props.setProperty('HEARINGS_BAD_CHECKS', '0');
     return;
   }
@@ -1543,6 +1630,7 @@ function planSends_(ss, date, onlyPhone) {
   var hearings = groupHearings_(readHearings_(ss), bills.filter(function (b) { return b.approved; }));
   var siteUrl = readSettings_(ss).siteUrl;
   var now = austinMinute_();
+  var invites = readInvites_(ss).filter(function (it) { return it.approved && !it.problem && it.date + ' ' + it.time > now; });
 
   var blockedIds = Object.create(null), byPhone = Object.create(null), phones = [];
   people.rows.forEach(function (r) {
@@ -1569,13 +1657,19 @@ function planSends_(ss, date, onlyPhone) {
 
     var had = Object.create(null), lessonThatDay = false;
     mine.forEach(function (s) {
-      if (s.date === date && s.kind.indexOf('hearing ') !== 0) lessonThatDay = true;
+      if (s.date === date && TEXT_KINDS.indexOf(s.kind) !== -1) lessonThatDay = true;
       if (s.had) (had[s.key] = had[s.key] || Object.create(null))[s.kind] = true;
     });
     var first = rows[0].row;
     var topics = splitList(people.get(first, 'topics')).map(function (t) { return t.toLowerCase(); });
+    var wants = textChoices(people.get(first, 'texts'));
+    function on(choice) { return wants.indexOf(choice) !== -1; }
     var alerts = [];
-    hearings.forEach(function (g) {
+    invites.forEach(function (it) {
+      if (!on(it.choice) || (had[it.key] && had[it.key].invite)) return;
+      alerts.push({ hearing: 'invite|' + it.key, kind: 'invite', billIds: [it.id], keys: [it.key], body: it.body, problem: '', label: it.label });
+    });
+    if (on('hearings')) hearings.forEach(function (g) {
       if (g.date + ' ' + g.time <= now) return;
       // Only people who were told about it hear that it is off.
       var told = hearingKind(g), offKind = 'hearing off ' + g.date + ' ' + g.time;
@@ -1604,20 +1698,42 @@ function planSends_(ss, date, onlyPhone) {
       name: cellText_(people, first, 'first_name') + ' ' + cellText_(people, first, 'last_initial'),
       full: sentInMonth_(mine, log, phone, date.slice(0, 7)) >= MONTH_LIMIT,
       lessonDone: lessonThatDay,
-      choice: lessonThatDay ? null : chooseText(topics, bills, texts, had, siteUrl),
+      lessonsOff: !on('lessons'),
+      choice: lessonThatDay || !on('lessons') ? null : chooseText(topics, bills, texts, had, siteUrl),
       alerts: alerts
     });
   });
   return { entries: plan, sends: sends };
 }
 
+// Notices are read twice a day, at these Austin hours. The Senate can post a hearing one day ahead, so once is not enough.
+var HEARING_HOURS = [9, 16];
+
+// The check that should have happened by now, such as "2027-02-09 16", or ''.
+function hearingSlot_() {
+  var now = austinNow_();
+  var passed = HEARING_HOURS.filter(function (h) { return h <= now.hour; });
+  return passed.length ? now.date + ' ' + passed[passed.length - 1] : '';
+}
+
+// A check that fails is tried again on the next two runs.
+function hearingsDue_() {
+  var slot = hearingSlot_();
+  var props = PropertiesService.getScriptProperties();
+  if (!slot || props.getProperty('HEARINGS_DONE') === slot) return false;
+  var last = String(props.getProperty('HEARINGS_TRIES') || '').split('#');
+  var count = last[0] === slot ? Number(last[1]) || 0 : 0;
+  if (count >= 3) return false;
+  props.setProperty('HEARINGS_TRIES', slot + '#' + (count + 1));
+  return true;
+}
+
 // Run by the hourly trigger.
 function hourlyTick() {
   var started = Date.now();
-  var hour = austinNow_().hour;
   try {
     // Notices can be posted any day. Checked first, so a new one goes out in the same run.
-    if (hour >= 6 && hour < 22) checkHearings_(started);
+    if (hearingsDue_()) checkHearings_(started);
   } catch (err) {
     addProblem_('hearings check', '', err);
   }
@@ -1679,6 +1795,9 @@ function reportBroken_(ss, entries, lessons) {
       texts.push(e.choice.billId + ' ' + e.choice.kind + ' does not send: ' + e.choice.problem + '.');
     }
     e.alerts.forEach(function (a) { if (a.problem) hearings.push(a.label + ' does not send: ' + a.problem + '.'); });
+  });
+  readInvites_(ss).forEach(function (it) {
+    if (it.approved && it.problem) withLock_(function () { reportOnce_('invite', 'The invitation ' + it.id + ' does not send: ' + it.problem + '.'); });
   });
   readHearings_(ss).forEach(function (h) {
     if (h.approved && h.problem) hearings.push('A hearing for ' + billIdText(h.key) + ' does not show or send: ' + h.problem + '.');
@@ -1923,6 +2042,7 @@ function onOpen() {
     .addItem('Finish setup', 'menuFinishSetup')
     .addItem('Add bills to review', 'menuAddBills')
     .addItem('Approve the bill on this row', 'menuApproveBill')
+    .addItem('Approve the invitation on this row', 'menuApproveInvite')
     .addItem('Text me the message on this row', 'menuTextMe')
     .addItem('Show what sends next', 'menuShowNext')
     .addItem('Check for hearings now', 'menuCheckHearings')
@@ -2169,13 +2289,15 @@ function putTexts_(texts, bill, replace, fresh) {
 }
 
 // The row the owner clicked, if it is on one of the named tabs.
-function activeRow_(ss, names) {
+function activeRow_(ss, names, idColumn) {
+  idColumn = idColumn || 'bill_id';
   var range = SpreadsheetApp.getActiveRange();
   var name = range ? range.getSheet().getName() : '';
   if (names.indexOf(name) === -1) return null;
-  var table = readTable_(ss, name, ['bill_id']);
+  if (name === 'Invites') idColumn = 'invite_id';
+  var table = readTable_(ss, name, [idColumn]);
   var row = table.rows.filter(function (r) { return r.row === range.getRow(); })[0];
-  return row && cellText_(table, row, 'bill_id') ? { table: table, row: row } : null;
+  return row && cellText_(table, row, idColumn) ? { table: table, row: row } : null;
 }
 
 // Everything the owner is asked to approve, and what stands in the way.
@@ -2265,9 +2387,9 @@ function approveHearing_(ss, rowNumber) {
 function menuTextMe() {
   var ui = SpreadsheetApp.getUi();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var here = activeRow_(ss, ['BillTexts']);
+  var here = activeRow_(ss, ['BillTexts', 'Invites']);
   var body = here ? cellText_(here.table, here.row, 'body') : '';
-  if (!body) return ui.alert('Click a message on the BillTexts tab first.');
+  if (!body) return ui.alert('Click a message on the BillTexts or Invites tab first.');
   if (!twilioKeys_()) return ui.alert('The Twilio details are not saved in Script Properties yet, so no text can be sent.');
   var reply = ui.prompt('Text me this message', body + '\n\nWhat mobile number should it go to?', ui.ButtonSet.OK_CANCEL);
   if (reply.getSelectedButton() !== ui.Button.OK) return;
@@ -2293,7 +2415,7 @@ function showNext_(ss) {
   var sending = Object.create(null), waiting = Object.create(null), done = 0, full = 0;
   planSends_(ss, date).entries.forEach(function (e) {
     var c = e.choice;
-    if (e.lessonDone) return;
+    if (e.lessonDone || e.lessonsOff) return;
     if (e.full) { full++; return; }
     if (!c) { done++; return; }
     var label = c.billId + ' ' + c.kind;
@@ -2329,7 +2451,7 @@ function showAlerts_(ss, now) {
     });
   });
   var lines = ['', 'Hearing notices last read: ' + (PropertiesService.getScriptProperties().getProperty('HEARINGS_CHECKED_AT') || 'not yet') + '.', '',
-    'Hearing alerts waiting to go (any day, 10 AM to 8 PM):'];
+    'Hearing alerts and invitations waiting to go (any day, 10 AM to 8 PM):'];
   Object.keys(going).sort().forEach(function (k) { lines.push('- ' + k + ': ' + going[k]); });
   if (!Object.keys(going).length) lines.push('- None.');
   var bills = billsWithMatches_(readBills_(ss).list);

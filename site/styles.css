@@ -36,6 +36,7 @@ button:disabled { cursor: default; }
 #step-bills::before { background: url(img/wash-dates.webp) top / 100% 844px no-repeat; }
 #step-bill::before, #step-hearings::before, #step-basics::before { background: url(img/wash-speak.webp) top / 100% 844px no-repeat; }
 #step-how::before { background-image: url(img/wash-how.webp); }
+#step-texts::before { background-image: url(img/wash-how.webp); }
 #step-you::before { background-image: url(img/wash-you.webp); }
 #step-in::before { background-image: url(img/wash-in.webp); }
 
@@ -98,8 +99,8 @@ p.status:empty { padding: 0; }
 .paper { background: #FFFFFF; box-shadow: 3px 7px 0 rgba(0,0,0,.08); transform: rotate(-.8deg); }
 
 /* How the texts work */
-#step-how .top { gap: 10px; padding-top: 28px; }
-#step-how h1 { font-size: 2.9375rem; line-height: .98; }
+#step-how .top, #step-texts .top { gap: 10px; padding-top: 28px; }
+#step-how h1, #step-texts h1 { font-size: 2.9375rem; line-height: .98; }
 .timeline { display: flex; flex-direction: column; gap: 9px; margin: 0; padding: 22px 24px 0; list-style: none; }
 .timeline li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 52px; animation: pop .4s cubic-bezier(.3,1.3,.5,1) backwards; }
 .when { flex: 0 0 min(7.625rem, 100%); font-family: var(--marker); font-weight: 700; font-size: 1.625rem; line-height: .95; color: var(--deep); }
@@ -249,3 +250,8 @@ dialog .link { display: block; width: 100%; margin-bottom: 8px; }
 }
 .bill-body .matches { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .matches li { margin: 0; }
+
+.choices { border: 0; margin: 0; padding: 18px 20px 0; display: grid; gap: 12px; }
+.choice { display: flex; align-items: center; gap: 14px; padding: 12px 14px; background: var(--cream); cursor: pointer; }
+.choice-words { flex: 1 1 0; min-width: 0; display: grid; gap: 2px; line-height: 1.3; }
+.choice-words strong { font-size: 1.1875rem; color: var(--deep); }

@@ -376,7 +376,7 @@ test('education sign-up saves no dates, touches no calendar, and keeps what was 
   let [person] = tab(fakes, 'People');
   assert.deepEqual([person.speak_mode, person.available_dates], ['', '']);
   assert.deepEqual([tab(fakes, 'Roster').length, fakes.events.length, fakes.calendars.length], [0, 0, 0]);
-  assert.equal(sent(fakes)[0], "Hi Maria, it's Intentional Data Collective. We'll text you about AI bills on Data centers, Education and Checking AI. Read them any time: https://aipolicy.intentionaldatacollective.org Reply STOP to opt out, HELP for help.");
+  assert.equal(sent(fakes)[0], "Hi Maria, it's Intentional Data Collective. You signed up for a weekday bill lesson, hearing alerts, It's Assembly! invites and Capitol meetups. Topics: Data centers, Education and Checking AI. Read the bills or change your texts: https://aipolicy.intentionaldatacollective.org Reply STOP to opt out, HELP for help.");
 
   fill(fakes, 'People', 'speak_mode', 'office');
   fill(fakes, 'People', 'available_dates', '2027-01-19');
@@ -397,7 +397,7 @@ test('welcome stays under 320 and the email is honest about texts', () => {
   assert.match(text, /Reply STOP to opt out, HELP for help\./);
   for (const live of [true, false]) {
     const mail = core.billsEmail('Ana', ['jobs'], '', live, false);
-    assert.equal(mail.body.includes('on weekdays'), live);
+    assert.equal(mail.body.includes("We'll text you: a weekday bill lesson"), live);
     assert.match(mail.body, /visit the Capitol with us/);
     assert.ok(!(mail.subject + mail.body + text).includes('\u2014'));
   }
