@@ -72,3 +72,50 @@ Finish setup in education mode: no calendar work and no complaints about dates o
 - Someone who replied STOP comes back by texting START and signing up again. We try the hello, and Twilio refuses it unless they did text START. An opt-out typed into the Sheet by hand is only undone by hand.
 - The answer to a sign-up has `hello: true` only when the hello text really went out.
 - The Visits tab stays empty until `visits_open` is yes. The old January dates are not filled in.
+
+# Version 2 of the lessons and texts (December 31, 2026, later the same day)
+
+Dominique asked for much more detail in the app, more texts, and hearings with ways to speak up. Where this section disagrees with anything above, this section wins.
+
+## Five days per bill
+
+Kinds, in order, one per weekday (Monday to Friday), and the same five are the bill's lesson pages in the app:
+
+1. `bill_plain`: What it would do
+2. `who_it_affects`: Who it affects
+3. `who_wrote`: Who's behind it (from the legislator's official member page)
+4. `what_to_ask`: Questions to ask (what the bill's own words cover and leave out, such as testing, disclosure, a person in charge, reporting harm). Neutral, never for or against.
+5. `speak_up`: Where it stands, and how to speak up
+
+A person can start on any weekday, and always gets the five in order.
+
+## Consent
+
+Version stays `2026-12-31` (nothing was live before). Text: `Yes, Intentional Data Collective can text me about AI policy, including bills in my topics, hearings and ways I can take part. Up to 30 texts a month. Msg and data rates may apply. Reply STOP to opt out, HELP for help.`
+
+At most 23 weekday lessons in a month, one welcome, and hearing alerts. The code must hold the promise: count everything sent to a number in the Austin calendar month (Sends rows other than `stopped`, plus welcomes in TextLog) and never go past 30. A hearing alert counts as one text however many bills it names.
+
+## BillTexts tab, now one row per bill per day, holding the text and the lesson
+
+Columns: bill_id, kind, body, source_url, source_excerpt, lesson_headline, lesson_body, bill_words, bill_words_where, plain_words, approval, approved_at, note.
+
+- `lesson_body` is plain text. A blank line starts a new paragraph. A line starting with `- ` is a list item.
+- `bill_words` is an exact passage from the bill, `bill_words_where` says where it is (`Section 2064.201`), and `plain_words` says the same thing in everyday words. These three are optional but go together: all or none.
+- `source_url` for `who_wrote` may be on house.texas.gov, www.house.texas.gov, senate.texas.gov, www.senate.texas.gov or capitol.texas.gov. Other kinds: capitol.texas.gov only.
+- Approving a row approves its text and its lesson together. A row with no lesson_headline or lesson_body cannot be approved.
+- lesson_body up to 3000 characters, headline 120, bill_words 1200, plain_words 600. No em dashes.
+
+`bills.json`: `texts.{kind}` gains `lesson_headline, lesson_body, bill_words, bill_words_where, plain_words`.
+
+## Hearings tab
+
+Columns: bill_id, chamber (`House` or `Senate`), committee, date, time, place, testimony (`public` or `invited`), notice_url, comment_url, approval, approved_at, note. One row per bill per hearing. The owner adds rows by hand for now. notice_url must be on capitol.texas.gov. comment_url is optional and must be on comments.house.texas.gov. Dates and times may be typed in any of the shapes the Visits tab accepts.
+
+- A hearing shows in the app and sends an alert only when approved, the bill is approved, and it has not started. "Approve the bill on this row" also works on a Hearings row (approves just that hearing).
+- Alerts go out hourly between 10:00 and 19:59 Austin time on any day of the week, separate from the one lesson a day. Everyone active whose topics match gets one text per hearing (same chamber, committee, date, time) naming all their matching bills in it. Sends row per bill with kind `hearing 2027-02-09 08:00` so nothing repeats. Changing a hearing's date or time makes it a new hearing.
+- The wording is made by code, under 320 characters: `Intentional Data Collective: HB 605 has a Texas House hearing Tue Feb 9 at 8:00 AM, room JHR 120. You can comment from home or speak in person. Here's how: {site_url}/#hearings` For the Senate: `You can speak in person, or call and write before then.` For invited testimony in the House: `Only invited speakers will talk, and you can still comment from home.` and in the Senate: `Only invited speakers will talk, and you can call or write before then.` Two bills read `HB 605 and HB 585 have`. If a list is too long, `3 bills you follow have`.
+- "Show what sends next" also lists hearing alerts waiting to go or waiting on approval.
+
+## API
+
+`bills` answers also carry `hearings:[{billIds, chamber, committee, date, time, place, invited, noticeUrl, commentUrl}]` (approved, not started, grouped, soonest first), and each bill gains `lessons:[{kind, headline, body, quote, where, plain, source}]` with only the approved ones, in order. `affects` and `author` stay. Answers can now pass CacheService's 100 KB limit per entry, so split the cached copy into pieces.
