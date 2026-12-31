@@ -66,7 +66,7 @@ var STOPPED_STATUS = 'error 21610';
 
 // What a person can turn on or off. The labels match the app.
 var TEXT_CHOICES = ['lessons', 'hearings', 'assemblies', 'capitol'];
-var CHOICE_WORDS = { lessons: 'a weekday bill lesson', hearings: 'hearing alerts', assemblies: "It's Assembly! invites", capitol: 'Capitol meetups' };
+var CHOICE_WORDS = { lessons: 'AI policy education', hearings: 'hearing alerts', assemblies: "It's Assembly! invites", capitol: 'Capitol meetups' };
 
 var TABS = [
   { name: 'People', headers: ['person_id', 'first_name', 'last_initial', 'phone_e164', 'email', 'speak_mode', 'zip', 'topics', 'available_dates', 'source', 'created_at', 'status', 'visits_attended', 'last_active_at', 'texts'] },

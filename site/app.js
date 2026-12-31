@@ -645,7 +645,7 @@
   function renderHearings() {
     const list = upcoming();
     $('hearing-list').replaceChildren(...(list.length ? list.map((h) => hearingCard(h))
-      : [el('p', '', "No hearings on our bills yet. We'll text you as soon as one is set in your topics.")]));
+      : [el('p', '', "No hearings on our bills yet. We'll text you when we find one in your topics.")]));
   }
 
   // ---------- contact details ----------

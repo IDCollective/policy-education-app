@@ -9,8 +9,8 @@ window.CAPITOL = {
   CONSENT_BOLD: 'Yes, Intentional Data Collective can text me',
   // The kinds of texts people can turn on or off. The ids match TEXT_CHOICES in the Sheet's code.
   TEXTS: [
-    { id: 'lessons', label: 'Bill lessons', line: 'One each weekday, five days a bill' },
-    { id: 'hearings', label: 'Hearing alerts', line: 'When a bill in your topics gets a public hearing' },
+    { id: 'lessons', label: 'AI policy education (recommended)', line: 'One each weekday, five days a bill' },
+    { id: 'hearings', label: 'Hearing alerts', line: 'When we find a public hearing on a bill in your topics. Some are posted late, so we may miss one' },
     { id: 'assemblies', label: "It's Assembly!", line: 'Invites to our community conversations about AI' },
     { id: 'capitol', label: 'Capitol meetups', line: 'Meet up with us at the Texas Capitol, starting in March' }
   ],

@@ -43,7 +43,7 @@ Lessons go out Monday to Friday from 10am. No one ever gets more than 30 texts i
 
 Hearings come in on their own. At 9am and 4pm every day the Sheet reads the Legislature's posted notices, adds any hearing for your bills to the Hearings tab, shows it in the app and texts the people following that bill's topics. If a hearing is cancelled, they get a text about that too. To keep one hearing out, set its approval to `hold`. To look right now, choose "Check for hearings now".
 
-People choose which texts they get when they sign up: bill lessons, hearing alerts, It's Assembly! invites and Capitol meetups. All four start on, and someone can turn off the lessons and keep the rest. Their choices are in the `texts` column on the People tab. To change them, they sign up again with the same number.
+People choose which texts they get when they sign up: AI policy education, hearing alerts, It's Assembly! invites and Capitol meetups. All four start on, and someone can turn off the education texts and keep the rest. Their choices are in the `texts` column on the People tab. To change them, they sign up again with the same number.
 
 To invite people to It's Assembly! or a Capitol meetup, add a row on the Invites tab: a short name, `assembly` or `capitol`, the date, the time and the words. Start with "Intentional Data Collective:" and end with "Reply STOP to opt out." Then choose "Approve the invitation on this row". It goes once to everyone who kept that kind on, between 10am and 8pm.
 
