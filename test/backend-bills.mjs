@@ -356,7 +356,7 @@ test('GET bills lists approved bills only, in order, and survives a broken cache
   const answer = getBills(app);
   assert.deepEqual([answer.ok, answer.textsLive, answer.requireEmail, answer.visitsOpen], [true, false, false, false]);
   assert.deepEqual(answer.bills.map((b) => b.id), ['HB 9001', 'HB 9002', 'HB 9004', 'HB 9006']);
-  assert.deepEqual(Object.keys(answer.bills[0]), ['id', 'topics', 'priority', 'title', 'summary', 'affects', 'author', 'status', 'url', 'historyUrl', 'lessons']);
+  assert.deepEqual(Object.keys(answer.bills[0]), ['id', 'topics', 'priority', 'title', 'summary', 'affects', 'author', 'status', 'url', 'historyUrl', 'matches', 'lessons']);
   assert.deepEqual(answer.bills[3].topics, ['education', 'checking-ai']);
 
   fill(fakes, 'Bills', 'approval', 'hold');

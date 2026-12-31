@@ -362,3 +362,40 @@ test('the dev server has lessons and hearings to look at', async () => {
   }
   assert.equal(sampleHearings(Date.parse(MONDAY)).length, 3);
 });
+
+test('a hearing on a matching bill reaches the people who follow the bill we teach', () => {
+  const bills = sampleBills();
+  const lead = bills.find((b) => b.bill_id === 'HB 9001');
+  lead.matches = ['SB 9050', 'HB 9051'];
+  const { fakes, app } = start({ bills, hearings: [hearing({ bill_id: 'SB 9050', chamber: 'Senate', comment_url: '' })] });
+  join(fakes, app);
+  app.hourlyTick();
+  assert.equal(alerts(fakes).length, 1);
+  assert.match(alerts(fakes)[0], /: SB 9050 \(matches HB 9001\) has a Texas Senate hearing/);
+  assert.ok(alerts(fakes)[0].length < 320);
+  app.hourlyTick();
+  assert.equal(alerts(fakes).length, 1);
+  const seen = getBills(app);
+  assert.deepEqual(seen.bills.find((b) => b.id === 'HB 9001').matches, ['SB 9050', 'HB 9051']);
+  assert.deepEqual(seen.hearings[0].billIds, ['SB 9050']);
+  assert.ok(!seen.bills.some((b) => b.id === 'SB 9050'));
+});
+
+test('a matching bill waits when the bill we teach is not approved, and never becomes a lesson', () => {
+  const bills = sampleBills();
+  bills.find((b) => b.bill_id === 'HB 9001').matches = ['SB 9050'];
+  const { fakes, app } = start({ now: MONDAY, bills, hearings: [hearing({ bill_id: 'SB 9050' })] });
+  fill(fakes, 'Bills', 'approval', 'needs review', (r) => r.bill_id === 'HB 9001');
+  join(fakes, app);
+  app.hourlyTick();
+  assert.equal(alerts(fakes).length, 0);
+  assert.ok(!sent(fakes).some((b) => b.includes('SB 9050')));
+});
+
+test('matching bills are checked when the bills file is built', () => {
+  const bad = (matches) => { const b = sampleBills(); b[0].matches = matches; return core.checkBillSeed(b).join(' '); };
+  assert.equal(bad(['SB 9050']), '');
+  assert.match(bad(['banana']), /matches must look like/);
+  assert.match(bad(['SB 9050', 'SB 9050']), /listed twice/);
+  assert.match(bad([sampleBills()[1].bill_id]), /listed twice/);
+});

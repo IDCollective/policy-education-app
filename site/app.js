@@ -444,7 +444,7 @@
   function renderOverview(bill, lessons) {
     const done = doneDays(bill);
     const parts = [letters(bill), el('p', 'lead', bill.summary)];
-    hearingsFor(bill).forEach((h) => parts.push(hearingCard(h)));
+    hearingsFor(bill).forEach((h) => parts.push(hearingCard(h, bill)));
     if (lessons.length) {
       const list = el('ol', 'days');
       lessons.forEach((lesson) => {
@@ -462,6 +462,7 @@
     } else {
       [['Who it affects', bill.affects], ['Who wrote it', bill.author]].forEach(([label, text]) => { if (text) parts.push(el('h2', '', label), el('p', '', text)); });
     }
+    parts.push(...matchList(bill));
     if (bill.status) parts.push(el('h2', '', 'Where it stands'), el('p', '', bill.status));
     if (isCapitol(bill.historyUrl)) { const p = el('p'); p.append(outLink("Follow it on the Legislature's site", bill.historyUrl)); parts.push(p); }
     return parts;
@@ -471,7 +472,7 @@
     const data = lesson.data;
     const parts = writeBody(data.body).concat(sideBySide(data));
     if (lesson.day === 5) {
-      hearingsFor(bill).forEach((h) => parts.push(hearingCard(h)));
+      hearingsFor(bill).forEach((h) => parts.push(hearingCard(h, bill)));
       const p = el('p');
       const link = el('a', '', 'See every way to speak up');
       link.href = '#hearings';
@@ -538,8 +539,30 @@
     return billsState.hearings.filter((h) => h.date >= now);
   }
 
+  // Other bills with the same idea. They are taught through this one.
+  function matchesOf(bill) {
+    return Array.isArray(bill.matches) ? bill.matches.filter((id) => /^[HS](B|R|JR|CR) \d{1,5}$/.test(id)) : [];
+  }
+
+  // The first version of a bill always sits at the same kind of address.
+  function firstText(bill, id) {
+    const [kind, number] = id.split(' ');
+    return bill.url.replace(/[^/]+$/, kind + number.padStart(5, '0') + 'I.htm');
+  }
+
+  function matchList(bill) {
+    const list = el('ul', 'matches');
+    matchesOf(bill).forEach((id) => {
+      const item = el('li');
+      item.append(outLink('Read ' + id, firstText(bill, id)));
+      list.append(item);
+    });
+    return list.children.length ? [el('h2', '', 'Bills with the same idea'),
+      el('p', '', "They aren't always word for word the same. Day 1 tells you what's different. If one of these gets a hearing, we'll text you about it too."), list] : [];
+  }
+
   function hearingsFor(bill) {
-    return upcoming().filter((h) => h.billIds.includes(bill.id));
+    return upcoming().filter((h) => h.billIds.some((id) => id === bill.id || matchesOf(bill).includes(id)));
   }
 
   function clock(text) {
@@ -547,17 +570,19 @@
     return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? 'am' : 'pm');
   }
 
-  function hearingCard(h) {
+  function hearingCard(h, bill) {
     const card = el('div', 'hearing');
     card.append(el('p', 'hearing-when', longDate(h.date) + ', ' + clock(h.time) + (h.later ? ' or later' : '')),
       el('p', '', 'Texas ' + h.chamber + ', ' + h.committee + (h.place ? ', ' + h.place : '')));
+    const others = bill && !h.billIds.includes(bill.id) ? h.billIds.filter((id) => matchesOf(bill).includes(id)) : [];
+    if (others.length) card.append(el('p', '', 'This hearing is on ' + others.join(' and ') + (others.length > 1 ? ', bills' : ', a bill') + ' with the same idea as ' + bill.id + '.'));
     if (currentStep === 'hearings') {
       const list = el('p', 'hearing-bills');
       h.billIds.forEach((id, i) => {
-        const bill = billsState.list.find((b) => b.id === id);
+        const bill = billsState.list.find((b) => b.id === id) || billsState.list.find((b) => matchesOf(b).includes(id));
         if (!bill) return;
         const link = el('a', '', id + ': ' + bill.title);
-        link.href = '#bill/' + slug(id);
+        link.href = '#bill/' + slug(bill.id);
         list.append(link);
       });
       card.append(list);
@@ -578,7 +603,7 @@
 
   function renderHearings() {
     const list = upcoming();
-    $('hearing-list').replaceChildren(...(list.length ? list.map(hearingCard)
+    $('hearing-list').replaceChildren(...(list.length ? list.map((h) => hearingCard(h))
       : [el('p', '', "No hearings on our bills yet. We'll text you as soon as one is set in your topics.")]));
   }
 

@@ -73,7 +73,7 @@ var TABS = [
   { name: 'TextLog', headers: ['text_id', 'direction', 'phone_e164', 'body', 'twilio_sid', 'status', 'at'] },
   { name: 'Settings', headers: ['key', 'value', 'what_it_does'] },
   { name: 'Problems', headers: ['at', 'where', 'person_id', 'what_happened', 'fixed'] },
-  { name: 'Bills', headers: ['bill_id', 'topic', 'priority', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url', 'history_url', 'text_version', 'approval', 'approved_at', 'note'] },
+  { name: 'Bills', headers: ['bill_id', 'topic', 'priority', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url', 'history_url', 'text_version', 'approval', 'approved_at', 'note', 'matches'] },
   { name: 'BillTexts', headers: ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body', 'bill_words', 'bill_words_where', 'plain_words', 'approval', 'approved_at', 'note'] },
   { name: 'Hearings', headers: ['bill_id', 'chamber', 'committee', 'date', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'approval', 'approved_at', 'note', 'video', 'video_url', 'starts_later', 'state', 'added_by', 'missed'] },
   { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] }
@@ -558,6 +558,13 @@ function checkBillSeed(list) {
     if (topics.length < 1 || topics.length > MAX_BILL_TOPICS) bad('topics must list one or two topic ids');
     else if (!topics.every(isKnownTopic)) bad('unknown topic');
     else if (topics[0] === topics[1]) bad('the same topic is listed twice');
+    var matches = bill.matches === undefined ? [] : bill.matches;
+    if (!Array.isArray(matches) || matches.length > 10) bad('matches must be a list of up to 10 bill ids');
+    else matches.forEach(function (id) {
+      if (!BILL_ID_PATTERN.test(id)) return bad('matches must look like "HB 605"');
+      if (seen[billKey(id)]) bad('match ' + id + ' is listed twice');
+      seen[billKey(id)] = true;
+    });
     if (typeof bill.priority !== 'number' || priorityNumber(bill.priority) !== bill.priority) bad('priority must be a whole number from 1');
     words(bill.title_plain, 'title_plain', 150);
     words(bill.summary_plain, 'summary_plain', 600);
@@ -783,7 +790,7 @@ function publicData_(ss) {
   var bills = listed.map(function (b) {
     return {
       id: billIdText(b.id), topics: b.topics, priority: b.priority, title: b.title, summary: b.summary, affects: b.affects,
-      author: b.author, status: b.status, url: b.url, historyUrl: isCapitolUrl(b.historyUrl) ? b.historyUrl : '',
+      author: b.author, status: b.status, url: b.url, historyUrl: isCapitolUrl(b.historyUrl) ? b.historyUrl : '', matches: b.matches,
       lessons: publicLessons_(b, texts)
     };
   });
@@ -1204,11 +1211,30 @@ function readBills_(ss) {
       hold: cellText_(t, r, 'approval').toLowerCase() === 'hold', approval: cellText_(t, r, 'approval').toLowerCase(), version: cellText_(t, r, 'text_version'),
       title: cellText_(t, r, 'title_plain'), summary: cellText_(t, r, 'summary_plain'),
       affects: cellText_(t, r, 'who_it_affects_plain'), author: cellText_(t, r, 'author_plain'),
+      matches: splitList(cellText_(t, r, 'matches')).map(billIdText).filter(function (id) { return BILL_ID_PATTERN.test(id); }),
       status: cellText_(t, r, 'status_plain'), url: cellText_(t, r, 'bill_url'), historyUrl: cellText_(t, r, 'history_url')
     };
     list.push(byKey[key]);
   });
   return { table: t, list: list, byKey: byKey };
+}
+
+// A bill that matches one we teach, such as the same idea filed again, stands in for it when it gets a hearing.
+function billsWithMatches_(list) {
+  var byKey = Object.create(null);
+  list.forEach(function (b) { byKey[b.key] = b; });
+  list.forEach(function (b) {
+    b.matches.forEach(function (id) {
+      var key = billKey(id);
+      if (!byKey[key]) byKey[key] = { key: key, id: id, topics: b.topics, priority: b.priority, approved: b.approved, matchOf: billIdText(b.id) };
+    });
+  });
+  return byKey;
+}
+
+// How a text names a bill the person may only know through another one.
+function spokenId_(b) {
+  return billIdText(b.id) + (b.matchOf ? ' (matches ' + b.matchOf + ')' : '');
 }
 
 // Texts by bill and kind.
@@ -1280,8 +1306,7 @@ function readHearings_(ss) {
 
 // Rows of one hearing together, soonest first. "bills" are the ones that may be shown and named, from "bills" given.
 function groupHearings_(rows, bills) {
-  var byKey = Object.create(null);
-  bills.forEach(function (b) { byKey[b.key] = b; });
+  var byKey = billsWithMatches_(bills);
   var groups = Object.create(null), list = [];
   rows.forEach(function (h) {
     if (!h.committee || !h.date || !h.time) return;
@@ -1327,7 +1352,7 @@ function readPage_(url, charset) {
 // Reads from the Legislature's site without the script lock, so sign-ups still get through.
 function checkHearings_(started) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var bills = readBills_(ss).byKey;
+  var bills = billsWithMatches_(readBills_(ss).list);
   var summary = { notices: 0, added: 0, changed: 0, off: 0, trouble: [] };
   if (!Object.keys(bills).length) return summary;
   var now = austinMinute_(), today = now.slice(0, 10).replace(/-/g, '');
@@ -1369,7 +1394,7 @@ function checkHearings_(started) {
 
 // Call with the lock held.
 function applyNotices_(ss, notices, now, summary) {
-  var rows = readHearings_(ss), bills = readBills_(ss).byKey, fresh = [];
+  var rows = readHearings_(ss), bills = billsWithMatches_(readBills_(ss).list), fresh = [];
   function cells(n) {
     return {
       chamber: n.chamber, committee: n.committee, date: n.date, time: n.time, place: n.place, testimony: n.invited ? 'invited' : 'public',
@@ -1544,7 +1569,7 @@ function planSends_(ss, date, onlyPhone) {
       if (off.length) {
         alerts.push({
           hearing: 'off|' + g.key, kind: offKind, billIds: off.map(function (b) { return billIdText(b.id); }), keys: off.map(function (b) { return b.key; }),
-          body: hearingOffText(g, off.map(function (b) { return billIdText(b.id); })), problem: '',
+          body: hearingOffText(g, off.map(spokenId_)), problem: '',
           label: 'Off the schedule: ' + shortDate(g.date) + ' ' + clockTime(g.time) + ', ' + g.chamber + ' ' + g.committee
         });
       }
@@ -1553,7 +1578,7 @@ function planSends_(ss, date, onlyPhone) {
       // One text a hearing, even if another bill is added to it later.
       if (!named.length || g.everyKey.some(function (k) { return had[k] && had[k][kind]; })) return;
       var ids = named.map(function (b) { return billIdText(b.id); });
-      var body = hearingAlertText(g, ids, siteUrl);
+      var body = hearingAlertText(g, named.map(spokenId_), siteUrl);
       alerts.push({
         hearing: g.key, kind: kind, billIds: ids, keys: named.map(function (b) { return b.key; }), body: body,
         label: shortDate(g.date) + ' ' + clockTime(g.time) + ', ' + g.chamber + ' ' + g.committee,
@@ -2067,21 +2092,22 @@ function menuAddBills() {
 function addBills_(seed) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var added = 0, replaced = 0, kept = 0;
+  // Read once and added in one go. A long list row by row would run past Google's six minutes.
+  var bills = readBills_(ss), texts = readTexts_(ss);
+  var newBills = [], newTexts = [];
   seed.forEach(function (bill) {
-    var bills = readBills_(ss);
     var old = bills.byKey[billKey(bill.bill_id)];
     var replace = Boolean(old) && newerVersion(bill.text_version, old.version);
-    // Texts are written before the bill row, so a run that stops halfway is finished by the next one.
-    putTexts_(ss, bill, replace || !old);
+    putTexts_(texts, bill, replace || !old, newTexts);
     var row = {
       bill_id: bill.bill_id, topic: bill.topics.join(', '), priority: bill.priority, title_plain: bill.title_plain,
       summary_plain: bill.summary_plain, who_it_affects_plain: bill.who_it_affects_plain, author_plain: bill.author_plain,
       status_plain: bill.status_plain, bill_url: bill.bill_url, history_url: bill.history_url,
-      text_version: String(bill.text_version)
+      text_version: String(bill.text_version), matches: (bill.matches || []).join(', ')
     };
     if (!old) {
       row.approval = 'needs review';
-      appendRows_(bills.table, [row]);
+      newBills.push(row);
       added++;
     } else if (replace) {
       delete row.bill_id;
@@ -2091,18 +2117,21 @@ function addBills_(seed) {
       });
       replaced++;
     } else {
-      old.rows.forEach(function (r) { writeCells_(bills.table, r.row, [{ priority: bill.priority }]); });
+      old.rows.forEach(function (r) { writeCells_(bills.table, r.row, [{ priority: bill.priority, matches: row.matches }]); });
       kept++;
     }
   });
+  // Texts are written before the bill rows, so a run that stops halfway is finished by the next one.
+  if (newTexts.length) appendRows_(texts.table, newTexts);
+  if (newBills.length) appendRows_(bills.table, newBills);
   forgetBills_();
-  return 'Added ' + added + ' new bill(s). Updated words on ' + replaced + '. Left ' + kept + ' as they were, apart from priority.\n\n' +
+  return 'Added ' + added + ' new bill(s). Updated words on ' + replaced + '. Left ' + kept + ' as they were, apart from priority and matching bills.\n\n' +
     'New and updated bills need review. Open the Bills tab, click a row, then choose Approve the bill on this row.';
 }
 
-function putTexts_(ss, bill, replace) {
+// New rows go on "fresh" for the caller to add.
+function putTexts_(texts, bill, replace, fresh) {
   TEXT_KINDS.forEach(function (kind) {
-    var texts = readTexts_(ss);
     var old = texts.map[billKey(bill.bill_id) + '|' + kind];
     if (old && !replace) return;
     var t = bill.texts[kind];
@@ -2114,7 +2143,7 @@ function putTexts_(ss, bill, replace) {
       words.bill_id = bill.bill_id;
       words.kind = kind;
       words.approval = 'needs review';
-      appendRows_(texts.table, [words]);
+      fresh.push(words);
       return;
     }
     old.rows.forEach(function (r) {
@@ -2149,7 +2178,7 @@ function reviewBill_(ss, key) {
   if (!isCapitolUrl(bill.url)) wrong.push('bill_url must start with https://capitol.texas.gov/');
   var lines = [bill.id + ' (' + bill.topics.join(', ') + ', priority ' + bill.priority + ')', bill.title, '', 'What it does: ' + bill.summary,
     'Who it affects: ' + bill.affects, 'Who wrote it: ' + bill.author, 'Where it is: ' + bill.status,
-    'Bill: ' + bill.url, 'History: ' + bill.historyUrl];
+    'Bills that match it: ' + (bill.matches.join(', ') || 'none'), 'Bill: ' + bill.url, 'History: ' + bill.historyUrl];
   TEXT_KINDS.forEach(function (kind) {
     var t = texts.map[key + '|' + kind];
     var problem = textProblem(t, bill.url, bill.id, readSettings_(ss).siteUrl) || lessonProblem(t);
@@ -2199,7 +2228,7 @@ function approveHearing_(ss, rowNumber) {
   var ui = SpreadsheetApp.getUi();
   var h = readHearings_(ss).filter(function (x) { return x.row.row === rowNumber; })[0];
   if (!h) return ui.alert('Click a hearing on the Hearings tab first.');
-  var bill = readBills_(ss).byKey[h.key];
+  var bill = billsWithMatches_(readBills_(ss).list)[h.key];
   if (h.problem) return ui.alert('This hearing cannot be approved yet: ' + h.problem + '.');
   if (!bill) return ui.alert('This hearing cannot be approved yet: there is no row for this bill on the Bills tab.');
   if (h.date + ' ' + h.time <= austinMinute_()) return ui.alert('This hearing has already started, so there is nothing to approve.');
@@ -2289,7 +2318,7 @@ function showAlerts_(ss, now) {
     'Hearing alerts waiting to go (any day, 10 AM to 8 PM):'];
   Object.keys(going).sort().forEach(function (k) { lines.push('- ' + k + ': ' + going[k]); });
   if (!Object.keys(going).length) lines.push('- None.');
-  var bills = readBills_(ss).byKey;
+  var bills = billsWithMatches_(readBills_(ss).list);
   var minute = austinMinute_();
   var waiting = [];
   readHearings_(ss).forEach(function (h) {

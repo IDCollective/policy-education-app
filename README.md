@@ -47,6 +47,10 @@ People stop their texts by replying STOP. Twilio handles that by itself. Other r
 
 Before a bill's fifth text goes out, check that "where it stands" is still true. Bills move, and that text and lesson say what was true when they were written.
 
+Some bills are nearly the same as others. We teach one and list the rest in its `matches` column. A hearing on any of them texts the people following the one we teach, and the text says which bill it is.
+
+You don't have to approve every bill at once. People get one bill a week, in the order of the priority column, so the first few in each topic are enough to start.
+
 Something went wrong: look in the Problems tab.
 
 ## How the app gets onto a phone
@@ -61,4 +65,4 @@ Try these on a real iPhone and a real Android phone before sharing the link: ins
 
 ## Test it
 
-`node backend/build.mjs`, `node --test 'test/backend-*.mjs'`, then `python3 test/site-check.py`, `python3 test/full-path.py` and `python3 test/install-check.py`.
+`node backend/build.mjs`, `node --test 'test/backend-*.mjs'`, then `python3 test/real-bills.py`, `python3 test/site-check.py`, `python3 test/full-path.py` and `python3 test/install-check.py`.

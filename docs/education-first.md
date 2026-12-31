@@ -35,7 +35,7 @@ TOPICS in Core.js gains `label`, matching the labels in site/config.js (a test c
 ## Sheet
 
 New tabs:
-- `Bills`: bill_id (`HB 605`), topic (one or two topic ids, separated by a comma, because Checking AI cuts across the others), priority (whole number, 1 is first), title_plain, summary_plain, who_it_affects_plain, author_plain, status_plain, bill_url, history_url, text_version, approval (`needs review`, `approved`, `hold`), approved_at, note
+- `Bills`: bill_id (`HB 605`), topic (one or two topic ids, separated by a comma, because Checking AI cuts across the others), priority (whole number, 1 is first), title_plain, summary_plain, who_it_affects_plain, author_plain, status_plain, bill_url, history_url, text_version, approval (`needs review`, `approved`, `hold`), approved_at, note, matches (bill ids with the same idea, taught through this one; a hearing on any of them counts for this bill)
 - `BillTexts`: bill_id, kind, body, source_url, source_excerpt, approval, approved_at, note. One row per bill per kind.
 - `Sends`: person_id, bill_id, kind, status (`sending`, `sent`, `failed`, `stopped`), at
 

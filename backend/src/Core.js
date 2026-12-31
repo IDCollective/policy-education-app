@@ -72,7 +72,7 @@ var TABS = [
   { name: 'TextLog', headers: ['text_id', 'direction', 'phone_e164', 'body', 'twilio_sid', 'status', 'at'] },
   { name: 'Settings', headers: ['key', 'value', 'what_it_does'] },
   { name: 'Problems', headers: ['at', 'where', 'person_id', 'what_happened', 'fixed'] },
-  { name: 'Bills', headers: ['bill_id', 'topic', 'priority', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url', 'history_url', 'text_version', 'approval', 'approved_at', 'note'] },
+  { name: 'Bills', headers: ['bill_id', 'topic', 'priority', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url', 'history_url', 'text_version', 'approval', 'approved_at', 'note', 'matches'] },
   { name: 'BillTexts', headers: ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body', 'bill_words', 'bill_words_where', 'plain_words', 'approval', 'approved_at', 'note'] },
   { name: 'Hearings', headers: ['bill_id', 'chamber', 'committee', 'date', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'approval', 'approved_at', 'note', 'video', 'video_url', 'starts_later', 'state', 'added_by', 'missed'] },
   { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] }
@@ -557,6 +557,13 @@ function checkBillSeed(list) {
     if (topics.length < 1 || topics.length > MAX_BILL_TOPICS) bad('topics must list one or two topic ids');
     else if (!topics.every(isKnownTopic)) bad('unknown topic');
     else if (topics[0] === topics[1]) bad('the same topic is listed twice');
+    var matches = bill.matches === undefined ? [] : bill.matches;
+    if (!Array.isArray(matches) || matches.length > 10) bad('matches must be a list of up to 10 bill ids');
+    else matches.forEach(function (id) {
+      if (!BILL_ID_PATTERN.test(id)) return bad('matches must look like "HB 605"');
+      if (seen[billKey(id)]) bad('match ' + id + ' is listed twice');
+      seen[billKey(id)] = true;
+    });
     if (typeof bill.priority !== 'number' || priorityNumber(bill.priority) !== bill.priority) bad('priority must be a whole number from 1');
     words(bill.title_plain, 'title_plain', 150);
     words(bill.summary_plain, 'summary_plain', 600);

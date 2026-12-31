@@ -162,3 +162,12 @@ test('video hearings say so in the text', () => {
   const words = app0.hearingAlertText({ chamber: 'Senate', date: '2027-02-09', time: '08:00', place: 'E1.036', video: true, later: false }, ['SB 1'], '');
   assert.match(words, /The public can sign up to speak by video\./);
 });
+
+test('a posted notice that names only a matching bill is added and texted', () => {
+  const { fakes, app } = start({ bill: 'HB 9001' });
+  setCell(fakes, 'Bills', { bill_id: 'HB 9001' }, 'matches', 'SB 12, HB 842');
+  app.hourlyTick();
+  assert.equal(tab(fakes, 'Hearings')[0].bill_id, 'HB 842');
+  assert.equal(texts(fakes).length, 1);
+  assert.match(texts(fakes)[0], /: HB 842 \(matches HB 9001\) has a Texas House hearing/);
+});
