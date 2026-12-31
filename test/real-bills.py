@@ -1,5 +1,5 @@
 """Opens every real bill and lesson from backend/bills/bills.json in the app at phone size. Run: python3 test/real-bills.py"""
-import functools, json, pathlib, threading
+import functools, json, pathlib, re, threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 
@@ -21,7 +21,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 base, bad, seen = f'http://127.0.0.1:{server.server_port}/', [], 0
 with sync_playwright() as p:
     page = p.chromium.launch().new_page(viewport={'width': 390, 'height': 844})
-    page.route('**/config.js', lambda r: r.fulfill(content_type='text/javascript', body=(ROOT / 'site/config.js').read_text().replace("ENDPOINT: ''", f"ENDPOINT: '{END}'")))
+    page.route('**/config.js', lambda r: r.fulfill(content_type='text/javascript', body=re.sub(r"ENDPOINT: '[^']*'", f"ENDPOINT: '{END}'", (ROOT / 'site/config.js').read_text())))
     page.route(END + '**', lambda r: r.fulfill(json=dict(ok=True, textsLive=True, requireEmail=False, bills=bills, hearings=hearings)))
     page.on('pageerror', lambda e: bad.append(f'error: {e}'))
     page.goto(base + '#bills'); page.wait_for_selector('#bill-list a')

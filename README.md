@@ -22,7 +22,7 @@ Do this signed in to the Get Intentional Data account, in the Sheet named "App_S
 4. Still in Project Settings, under Script Properties, add TWILIO_SID, TWILIO_TOKEN and TWILIO_FROM (the phone number, like +15125550100). Type these in yourself. Never put them in the Sheet, in this repo or in a chat.
 5. Go back to the Sheet and reload it. A "AI Policy" menu appears after a few seconds. Choose "Finish setup" and approve the permissions Google asks for.
 6. In Apps Script, choose Deploy, New deployment, Web app. Execute as: Me. Who has access: Anyone. Copy the address that ends in `/exec`.
-7. Put that address in `site/config.js` as ENDPOINT, and the contact email as CONTACT_EMAIL.
+7. Put that address in `site/config.js` as ENDPOINT, and the contact email as CONTACT_EMAIL. SIGNUP_OPEN stays false, so people can read the bills but not sign up, until Twilio approves the campaign. Then set it to true.
 
 ## Put the app online (once)
 

@@ -1,7 +1,9 @@
 // Settings for the sign-up page. The consent words here must match backend/src/Core.js (a test checks).
 window.CAPITOL = {
-  // The web app address from Google Apps Script. Empty means sign-up is not open yet.
-  ENDPOINT: '',
+  // The web app address from Google Apps Script. The bills come from here.
+  ENDPOINT: 'https://script.google.com/macros/s/AKfycbxXmPH5Ek3DSzxu24Vpy6jW0593xNSt-ze9S-JGP__Lw6WwER_C5kiNECFHVgmRfCnmfA/exec',
+  // Stays false until Twilio approves the texting campaign. People can read the bills before that.
+  SIGNUP_OPEN: false,
   CONTACT_EMAIL: 'dominique.charlie@intentionaldatacollective.org',
   CONSENT_VERSION: '2026-12-31',
   CONSENT_TEXT: 'Yes, Intentional Data Collective can text me about AI policy, including bills in my topics, hearings and ways I can take part. Up to 30 texts a month. Msg and data rates may apply. Reply STOP to opt out, HELP for help.',

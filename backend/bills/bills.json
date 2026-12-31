@@ -3117,6 +3117,73 @@
     }
   },
   {
+    "bill_id": "SB 624",
+    "topics": [
+      "pricing"
+    ],
+    "priority": 62,
+    "title_plain": "Ban personalized pricing in stores, and algorithm pricing in emergencies",
+    "summary_plain": "Stores in Texas could not use a pricing model that sets prices with your personal information. They also could not use any dynamic pricing model during a disaster, severe weather or a supply chain disruption, or for 30 days after.",
+    "who_it_affects_plain": "Shoppers, and retailers that do business at a physical location in Texas. Restaurants and similar food businesses are left out.",
+    "author_plain": "Sen. Taylor Rehmet, Senate District 9",
+    "status_plain": "Filed December 29, 2026. It had no committee yet when we checked on December 31, 2026.",
+    "bill_url": "https://capitol.texas.gov/tlodocs/90R/billtext/html/SB00624I.htm",
+    "history_url": "https://capitol.texas.gov/BillLookup/History.aspx?LegSess=90R&Bill=SB624",
+    "text_version": "2026-12-29 introduced",
+    "texts": {
+      "bill_plain": {
+        "body": "Intentional Data Collective: SB 624, day 1 of 5. What it would do: stop stores from using your personal information in a computer model that sets prices. It would also ban any pricing model that uses an algorithm or other metric during a disaster, severe weather or a supply chain disruption, and for 30 days after. SB means Senate Bill, so it starts in the Texas Senate. More: https://aipolicy.intentionaldatacollective.org/#bill/SB-624/1 The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/SB00624I.htm",
+        "source_url": "https://capitol.texas.gov/tlodocs/90R/billtext/html/SB00624I.htm",
+        "source_excerpt": "Sec. 125.003(a): \"A person may not use a dynamic pricing model to determine the price of a good or service: (1) if the model uses personal identifying information or other unique qualities of the customer as an input; or (2) ... during the period of a declared disaster, natural disaster, severe weather event, or supply chain disruption.\" Period: 125.003(b). Definition: 125.001(4). Enforcement: 125.004. Effective date: SECTION 2.",
+        "lesson_headline": "Two bans on how stores set prices",
+        "lesson_body": "A \"dynamic pricing model\" is a way of setting prices that uses an algorithm, meaning a set of computer steps, or another measure. It looks at things like the market or the shopper. The bill does not use the words artificial intelligence, but many AI pricing tools would work this way.\n\nThe bill has two bans.\n\n1. Personal information. A store could not use one of these models if it takes in your personal information or other things that are unique to you.\n\n2. Emergencies. A store could not use one of these models at all, even without personal information, during:\n- A disaster declared by the president, the governor or a local leader\n- A natural disaster or severe weather event\n- A supply chain disruption, meaning trouble getting goods to stores\n\nThe emergency ban would start the day the event first happens. It would last until the 30th day after the event ends.\n\nBreaking either rule would be a \"deceptive trade practice.\" That means it could be taken to court under Texas consumer protection law.\n\nIf the bill passes, it would start September 1, 2027.",
+        "bill_words": "A person may not use a dynamic pricing model to determine the price of a good or service: (1) if the model uses personal identifying information or other unique qualities of the customer as an input; ...",
+        "bill_words_where": "Section 125.003(a)",
+        "plain_words": "A store couldn't use a pricing model that takes in facts about you."
+      },
+      "who_it_affects": {
+        "body": "Intentional Data Collective: SB 624, day 2 of 5. Who it affects: shoppers, and retailers that do business at a physical location in Texas. It leaves out businesses that mainly sell food or drinks ready to eat, like restaurants, cafes, bars and caterers. A seller that is only online, with no location in Texas, would not be covered. More: https://aipolicy.intentionaldatacollective.org/#bill/SB-624/2 The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/SB00624I.htm",
+        "source_url": "https://capitol.texas.gov/tlodocs/90R/billtext/html/SB00624I.htm",
+        "source_excerpt": "Sec. 125.001(1), (2), (6): \"The term does not include a person whose primary business is selling food or beverages prepared for immediate consumption ...\" Sec. 125.002: \"This chapter applies only to a retailer that conducts business on physical premises located in this state.\"",
+        "lesson_headline": "Shoppers and stores with a Texas location",
+        "lesson_body": "If you shop in Texas stores for yourself, your family or your home, this bill is about the prices you would see.\n\nIt would apply to retailers that do business at a physical location in this state. The bill sets no size limit, so a small shop and a large chain would both be covered. Stores that sell food to take home, like grocery stores, would be covered too.\n\nIt would leave out businesses that mainly sell food or drinks ready to eat, such as:\n- Restaurants and cafes\n- Bars and cafeterias\n- Caterers\n\nA seller that is only online, with no physical location in Texas, would not be covered. The bill does not say how it would treat the website of a store that does have a Texas location.\n\nIt covers purchases for personal, family or household use. Buying for a business is not part of it.\n\nThe emergency ban could matter most to people living through a storm, a flood or a shortage, because it would cover the event and the 30 days after it.",
+        "bill_words": "This chapter applies only to a retailer that conducts business on physical premises located in this state.",
+        "bill_words_where": "Section 125.002",
+        "plain_words": "The rules would cover stores with a real location in Texas."
+      },
+      "who_wrote": {
+        "body": "Intentional Data Collective: SB 624, day 3 of 5. Who's behind it: Sen. Taylor Rehmet wrote it and represents Senate District 9, which covers part of Tarrant County. Sen. Rehmet is an Air Force veteran, machinist and union leader who joined the Senate in 2026. Because it's a Senate Bill, a state representative would have to carry it once it gets to the House. More: https://aipolicy.intentionaldatacollective.org/#bill/SB-624/3 The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/SB00624I.htm",
+        "source_url": "https://senate.texas.gov/member.php?d=9",
+        "source_excerpt": "Official member page: Rehmet is an Air Force veteran, an aerospace machinist and a leader in the machinists union who joined the Texas Senate in 2026. Author shown on the filed bill.",
+        "lesson_headline": "Sen. Taylor Rehmet, Senate District 9",
+        "lesson_body": "Sen. Taylor Rehmet wrote this bill and represents Senate District 9, which covers part of Tarrant County. Sen. Rehmet is an Air Force veteran, an aerospace machinist and a leader in the machinists union who joined the Texas Senate in 2026.\n\nWhat to know before you call this office:\n- This is the author's office, so the staff should know the bill well\n- You don't have to live in the district to share what you think about the bill\n- The Capitol office number is (512) 463-0109\n\nYour own senator matters just as much, because they will vote on it if it reaches the full Senate. A Senate Bill also needs a state representative to carry it through the House.",
+        "bill_words": "",
+        "bill_words_where": "",
+        "plain_words": ""
+      },
+      "what_to_ask": {
+        "body": "Intentional Data Collective: SB 624, day 4 of 5. Questions to ask: 1) Who decides when a supply chain disruption starts and ends? 2) Could the ban also stop personal discounts or coupons, and would you want that? 3) Should sellers that are only online be covered too? There's no wrong answer. More: https://aipolicy.intentionaldatacollective.org/#bill/SB-624/4 The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/SB00624I.htm",
+        "source_url": "https://capitol.texas.gov/tlodocs/90R/billtext/html/SB00624I.htm",
+        "source_excerpt": "Sec. 125.001(3)-(6), 125.002, 125.003(a)-(b), 125.004. The text defines \"declared disaster\" but not \"natural disaster,\" \"severe weather event\" or \"supply chain disruption,\" and lists no exception for discounts or loyalty programs.",
+        "lesson_headline": "What the bill leaves open",
+        "lesson_body": "These questions can be useful whether you like this bill, dislike it or aren't sure yet.\n\nWhat counts as an emergency? The bill defines a \"declared disaster.\" It does not define a natural disaster, a severe weather event or a supply chain disruption. A store might not know when the ban starts or ends.\n\nCould it stop discounts? The bill lists no exception for coupons, sales or loyalty programs. A deal made by a model using your shopping history might not be allowed, even if it lowers your price.\n\nWhat about lower prices in an emergency? The emergency ban covers these models whether they raise a price or lower it.\n\nWhy only stores with a Texas location? The bill does not say. You could ask if online sellers should follow the same rules.\n\nHow would you know? The bill does not make stores tell you how a price was set.\n\nWho would enforce it? The new text names no one. It points to the state's consumer protection law, which has its own rules for going to court.",
+        "bill_words": "... during the period of a declared disaster, natural disaster, severe weather event, or supply chain disruption.",
+        "bill_words_where": "Section 125.003(a)(2)",
+        "plain_words": "The emergency ban would cover more than officially declared disasters."
+      },
+      "speak_up": {
+        "body": "Intentional Data Collective: SB 624, day 5 of 5. Where it stands: filed December 29, 2026. The next big step is a hearing in a Senate committee, and you don't have to wait for one. Call the author, Sen. Rehmet, at (512) 463-0109, or your own senator. Say your name, your city and what you think of SB 624. When it gets a Senate hearing, we'll text you, and you can call, write or go in person. More: https://aipolicy.intentionaldatacollective.org/#bill/SB-624/5 The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/SB00624I.htm",
+        "source_url": "https://capitol.texas.gov/tlodocs/90R/billtext/html/SB00624I.htm",
+        "source_excerpt": "Filed December 29, 2026, with no committee shown in the bill's history (tracker refresh, December 31, 2026). Capitol office number from the official member page.",
+        "lesson_headline": "You can speak up before there is a hearing",
+        "lesson_body": "This bill was filed on December 29, 2026. Lawmakers start meeting on January 12, 2027. After that, a bill gets sent to a Senate committee, and the committee decides whether to hold a hearing. Many bills never get one, which is why early calls count.\n\nWhat you can do today:\n- Call Sen. Rehmet's Capitol office at (512) 463-0109\n- Call or email your own senator\n- Share this lesson with someone it would affect\n\nIf you're not sure what to say, try this: \"Hi, my name is ___ and I live in ___. I'm calling about Senate Bill 624, the one about personalized prices and pricing during disasters. I want you to know that ___.\" The person who answers will usually write it down and pass it on. It takes about a minute.\n\nWhen it gets a hearing, you can call, write or go to the Capitol and speak. The Senate has no online comment page. We'll text you if you follow this topic.",
+        "bill_words": "",
+        "bill_words_where": "",
+        "plain_words": ""
+      }
+    }
+  },
+  {
     "bill_id": "SB 519",
     "topics": [
       "jobs"

@@ -203,7 +203,7 @@ export function startServer(port = 8787, options = {}) {
       const file = path.join(SITE, name);
       if (!file.startsWith(SITE)) throw new Error('outside site');
       let body = await readFile(file);
-      if (name === '/config.js') body = body.toString('utf8').replace(/ENDPOINT:\s*(['"]).*?\1/, "ENDPOINT: '/exec'");
+      if (name === '/config.js') body = body.toString('utf8').replace(/ENDPOINT:\s*(['"]).*?\1/, "ENDPOINT: '/exec'").replace('SIGNUP_OPEN: false', 'SIGNUP_OPEN: true');
       res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.end(body);
     } catch (err) {

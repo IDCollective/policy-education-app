@@ -2,7 +2,7 @@
 // It always tries the internet first, so changes show up right away. Sign-ups never pass through here.
 'use strict';
 
-const CACHE = 'bills-7';
+const CACHE = 'bills-8';
 const WAIT_MS = 4000;
 const FILES = [
   './',

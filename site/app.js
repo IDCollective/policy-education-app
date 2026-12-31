@@ -335,7 +335,7 @@
   function billsMessage() {
     if (billsState.list.length) return '';
     if (billsState.status === 'loading') return 'Loading the bills.';
-    if (billsState.status === 'failed' && cfg.ENDPOINT) return "We couldn't load the bills.";
+    if (billsState.status === 'failed' && cfg.ENDPOINT && cfg.SIGNUP_OPEN) return "We couldn't load the bills.";
     return 'The first bills are on the way. Please check back soon.';
   }
 
@@ -653,16 +653,18 @@
 
   const value = (id) => $(id).value.trim();
 
+  const signupOpen = () => !!cfg.ENDPOINT && cfg.SIGNUP_OPEN === true;
+
   function paintEmailLabel() {
     document.querySelector('label[for="email"]').textContent = requireEmail ? 'Email' : 'Email (optional)';
     $('email').required = requireEmail;
-    $('hint').textContent = !cfg.ENDPOINT ? 'Sign-up opens soon' : requireEmail
+    $('hint').textContent = !signupOpen() ? 'Sign-up opens soon' : requireEmail
       ? 'Add your name, your number, your email and a check'
       : 'Add your name, your number and a check';
   }
 
   function isReady() {
-    return !!cfg.ENDPOINT && !!value('first') && !!value('last') && $('phone').value.replace(/\D/g, '').length >= 10 &&
+    return signupOpen() && !!value('first') && !!value('last') && $('phone').value.replace(/\D/g, '').length >= 10 &&
       (!requireEmail || !!value('email')) && $('ok').checked;
   }
 

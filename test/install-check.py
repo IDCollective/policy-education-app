@@ -77,9 +77,9 @@ try:
         assert page.evaluate("document.fonts.load('700 20px Caveat').then((f) => f.length)") == 1
         ctx.set_offline(False); page.goto(URL + '#bills'); page.reload(); at(page, 'bills')
         # Changes to a page show up on the next open, not a stale copy.
-        page.evaluate("caches.open('bills-7').then((c) => c.put(location.origin + '/config.js', new Response('window.STALE = 1', { headers: { 'Content-Type': 'text/javascript' } })))")
+        page.evaluate("caches.open('bills-8').then((c) => c.put(location.origin + '/config.js', new Response('window.STALE = 1', { headers: { 'Content-Type': 'text/javascript' } })))")
         page.reload(); at(page, 'bills'); assert not page.evaluate('window.STALE')
-        assert not page.evaluate("caches.open('bills-7').then((c) => c.keys()).then((k) => k.some((r) => r.url.includes('exec')))")
+        assert not page.evaluate("caches.open('bills-8').then((c) => c.keys()).then((k) => k.some((r) => r.url.includes('exec')))")
         ctx.close()
 
         # iPhone: no manifest, steps shown, and the address carries the topics into the separate app storage.

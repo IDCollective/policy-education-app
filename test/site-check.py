@@ -74,14 +74,14 @@ class Fake:
 
 CORS = {'Access-Control-Allow-Origin': '*'}
 
-def open_page(browser, fake, size=(390, 844), endpoint=ENDPOINT, query='', **ctx):
+def open_page(browser, fake, size=(390, 844), endpoint=ENDPOINT, query='', signup=True, **ctx):
     context = browser.new_context(viewport={'width': size[0], 'height': size[1]}, accept_downloads=True, service_workers='block', **ctx)
     page = context.new_page()
     page.errors, page.outside = [], []
     page.on('console', lambda m: m.type in ('error', 'warning') and page.errors.append(m.text))
     page.on('pageerror', lambda e: page.errors.append(str(e)))
     page.on('request', lambda r: not r.url.startswith((BASE, ENDPOINT, 'blob:', 'data:')) and page.outside.append(r.url))
-    config = (SITE / 'config.js').read_text().replace("ENDPOINT: ''", f"ENDPOINT: '{endpoint}'")
+    config = re.sub(r"ENDPOINT: '[^']*'", f"ENDPOINT: '{endpoint}'", (SITE / 'config.js').read_text()).replace('SIGNUP_OPEN: false', f'SIGNUP_OPEN: {str(signup).lower()}')
     page.route('**/config.js', lambda r: r.fulfill(body=config, content_type='text/javascript'))
     page.route(ENDPOINT + '**', fake.handle)
     page.goto(BASE + query)
@@ -379,6 +379,14 @@ with sync_playwright() as p:
     check(page.inner_text('label[for=email]') == 'Email' and page.is_disabled('#send'), 'email required')
     page.fill('#email', 'a@example.org'); check(not page.is_disabled('#send'), 'email given')
     done(page, 'require email')
+
+    # Before Twilio approves: the bills can be read, and nobody can sign up.
+    page = open_page(browser, Fake(), signup=False)
+    page.goto(BASE + '#bills'); page.wait_for_selector('#bill-list a')
+    page.goto(BASE + '#you'); step(page, 'you')
+    page.fill('#first', 'Ana'); page.fill('#last', 'P'); page.fill('#phone', '512 555 0166'); page.check('#ok')
+    check(page.is_disabled('#send') and page.inner_text('#hint') == 'Sign-up opens soon', 'sign-up stays closed while the bills are open')
+    done(page, 'reading only')
 
     for endpoint, fake, label in [('', Fake(), 'closed'), (ENDPOINT, Fake(get_fails=1), 'failed'), (ENDPOINT, Fake(list=[]), 'none')]:
         page = open_page(browser, fake, endpoint=endpoint); page.goto(BASE + '#bills'); step(page, 'bills')
