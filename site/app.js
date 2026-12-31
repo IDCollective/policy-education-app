@@ -156,7 +156,8 @@
 
   function firstMissing(step) {
     if (step === 'in') return result ? null : myTopics().length ? 'bills' : 'start';
-    if ((step === 'you' || step === 'texts') && !answers.topics.length) return 'topics';
+    // The contact step opens on its own, so anyone can read what the checkbox says. Sending still asks for topics first.
+    if (step === 'texts' && !answers.topics.length) return 'topics';
     if (step === 'you' && !answers.texts.length) return 'texts';
     return null;
   }
@@ -757,6 +758,7 @@
     event.preventDefault();
     if (sending || !isReady()) return;
     clearErrors();
+    if (!answers.topics.length) { showFailure('topics'); return; }
     const bad = checkFields();
     if (bad.length) {
       bad.forEach((code) => setFieldError(code, ERRORS[code]));
@@ -994,7 +996,7 @@
     const bold = cfg.CONSENT_BOLD;
     const text = cfg.CONSENT_TEXT;
     const startsBold = text.startsWith(bold);
-    $('consent-text').append(el('strong', '', startsBold ? bold : ''), startsBold ? text.slice(bold.length) : text);
+    $('consent-text').replaceChildren(el('strong', '', startsBold ? bold : ''), startsBold ? text.slice(bold.length) : text);
   }
 
   function listen() {

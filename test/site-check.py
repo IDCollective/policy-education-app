@@ -191,7 +191,14 @@ with sync_playwright() as p:
     # Flow, history, storage, disabled states.
     fake = Fake()
     page = open_page(browser, fake, query='?from=flyer_1!-<b>')
-    page.goto(BASE + '#you'); step(page, 'topics')
+    page.goto(BASE + '#texts'); step(page, 'topics')
+    page.goto(BASE + '#you'); step(page, 'you')
+    check(' '.join(page.inner_text('#consent-text').split()) == page.evaluate('window.CAPITOL.CONSENT_TEXT') and not page.is_checked('#ok'), 'the consent step opens on its own link, unchecked, with the exact words once')
+    check(page.evaluate('window.CAPITOL.CONSENT_TEXT') in (SITE / 'index.html').read_text() and page.evaluate('window.CAPITOL.CONSENT_TEXT') in (SITE / 'terms.html').read_text(), 'the consent words are in the pages themselves')
+    page.fill('#first', 'Ana'); page.fill('#last', 'P'); page.fill('#phone', '512 555 0166'); page.check('#ok')
+    if page.is_enabled('#send'):
+        page.click('#send'); step(page, 'topics'); check('Please pick 1 to 3 topics' in page.inner_text('#err-topics'), 'sending without topics asks for them')
+    page.goto(BASE + '?from=flyer_1!-<b>#topics'); page.reload(); step(page, 'topics')
     check(page.is_disabled('#next-topics') and page.inner_text('#next-topics') == 'Pick at least one', 'topics disabled')
     for t in ('jobs', 'labels', 'insurance', 'education'): page.click(f'.topic[data-id="{t}"]')
     check(page.inner_text('#topic-line') == "That's 3. Tap one off to swap it.", 'fourth topic line')
