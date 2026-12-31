@@ -14,7 +14,7 @@ No one's name, number or email is ever kept in this repo. They live only in the 
 
 ## Set up the Sheet (once, about 10 minutes)
 
-Do this signed in to the Get Intentional Data account, in the Sheet named "App Sign Up".
+Do this signed in to the Get Intentional Data account, in the Sheet named "App_Signup", in the Collective shared drive.
 
 1. Choose Extensions, then Apps Script. Delete what is there and paste in everything from `backend/dist/Code.gs`.
 2. Add a second script file named Bills and paste in `backend/dist/Bills.gs`.

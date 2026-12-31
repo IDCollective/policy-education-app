@@ -93,7 +93,7 @@ var SETTINGS_DEFAULTS = [
   ['require_email', 'no', 'yes makes email required on the sign-up page'],
   ['calendar_id', '', 'The Capitol visits calendar. Setup fills this in'],
   ['site_url', DEFAULT_SITE_URL, 'Where the sign-up page lives'],
-  ['help_email', '', 'Replies to confirmation emails go here'],
+  ['help_email', 'dominique.charlie@intentionaldatacollective.org', 'Replies to confirmation emails go here'],
   ['visits_open', 'no', 'yes brings back Capitol visit sign-up']
 ];
 
