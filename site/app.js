@@ -7,11 +7,16 @@
   document.querySelectorAll('[data-consent]').forEach((el) => { el.textContent = cfg.CONSENT_TEXT; });
   if (!document.getElementById('app')) return;
 
-  const STEPS = ['start', 'support', 'topics', 'how', 'you', 'in', 'bills', 'bill'];
+  const STEPS = ['start', 'support', 'topics', 'how', 'you', 'in', 'bills', 'bill', 'hearings', 'basics'];
   const STORE = 'capitol-answers';
   const TIMEOUT_MS = 20000;
   const MINE = 'capitol-my-topics';
   const SAVED_BILLS = 'capitol-bills';
+  const SAVED_HEARINGS = 'capitol-hearings';
+  const DONE = 'capitol-lessons-done';
+  // The five days of a bill, in order.
+  const DAYS_OF_A_BILL = [['bill_plain', 'What it would do'], ['who_it_affects', 'Who it affects'], ['who_wrote', "Who's behind it"],
+    ['what_to_ask', 'Questions to ask'], ['speak_up', 'Where it stands, and how to speak up']];
   const AGENT = navigator.userAgent;
   const IPHONE = /iPhone|iPad|iPod/.test(AGENT) || (/Macintosh/.test(AGENT) && navigator.maxTouchPoints > 1);
   const ANDROID = /Android/.test(AGENT);
@@ -55,7 +60,7 @@
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const answers = loadAnswers();
-  const billsState = { status: 'loading', list: savedBills() };
+  const billsState = { status: 'loading', list: savedBills(), hearings: savedHearings() };
   let textsLive = false;
   let requireEmail = false;
   let result = null;
@@ -159,6 +164,7 @@
     if (step === 'in') renderDone();
     if (step === 'bills') renderBills();
     if (step === 'bill') renderBill();
+    if (step === 'hearings') renderHearings();
     if (moveFocus) $('step-' + step).querySelector('h1').focus({ preventScroll: true });
   }
 
@@ -260,7 +266,9 @@
       requireEmail = data.requireEmail === true;
       billsState.list = data.bills.filter(isBill);
       billsState.status = 'ready';
+      billsState.hearings = Array.isArray(data.hearings) ? data.hearings.filter(isHearing) : [];
       keep('localStorage', SAVED_BILLS, billsState.list);
+      keep('localStorage', SAVED_HEARINGS, billsState.hearings);
     } catch (e) {
       billsState.status = 'failed';
     }
@@ -272,6 +280,7 @@
   function paintBills() {
     if (currentStep === 'bills') renderBills();
     if (currentStep === 'bill') renderBill();
+    if (currentStep === 'hearings') renderHearings();
   }
 
   function billsMessage() {
@@ -297,6 +306,12 @@
     const link = el('a', 'bill-row');
     link.href = '#bill/' + slug(bill.id);
     link.append(el('span', 'bill-name', bill.title), el('span', 'bill-no', bill.id));
+    const total = lessonsOf(bill).length;
+    const done = doneDays(bill).length;
+    const facts = [];
+    if (hearingsFor(bill).length) facts.push('Hearing ' + longDate(hearingsFor(bill)[0].date));
+    if (total) facts.push(done >= total ? 'Finished' : done ? done + ' of ' + total + ' lessons done' : total + ' lessons');
+    if (facts.length) link.append(el('span', 'bill-facts', facts.join('. ')));
     const item = el('li');
     item.appendChild(link);
     return item;
@@ -304,7 +319,7 @@
 
   function renderBills() {
     const mine = myTopics();
-    $('bills-intro').textContent = mine.length ? 'Yours come first' : 'Tap one to see what it would do and who it affects';
+    $('bills-intro').textContent = mine.length ? 'Yours come first' : 'Tap one to learn it, a day at a time or all at once';
     $('bills-status').textContent = billsMessage();
     $('bills-retry').hidden = !(cfg.ENDPOINT && billsState.status === 'failed' && !billsState.list.length);
     $('bills-signup').textContent = mine.length ? 'Pick other topics' : 'Get these by text';
@@ -320,39 +335,240 @@
     }));
   }
 
+  const isCapitol = (url) => /^https:\/\/((www\.)?(house|senate)\.texas\.gov|capitol\.texas\.gov)\//.test(url);
+
+  // currentBill is "HB-605" for the bill's own page, or "HB-605/2" for its second lesson.
   function openBill() {
-    return billsState.list.find((b) => slug(b.id).toLowerCase() === String(currentBill).toLowerCase()) || null;
+    const id = String(currentBill).split('/')[0].toLowerCase();
+    return billsState.list.find((b) => slug(b.id).toLowerCase() === id) || null;
+  }
+
+  function lessonsOf(bill) {
+    const list = Array.isArray(bill.lessons) ? bill.lessons : [];
+    return DAYS_OF_A_BILL.map(([kind, label], i) => ({ day: i + 1, label: label, data: list.find((l) => l && l.kind === kind && l.headline && l.body) }))
+      .filter((l) => l.data);
+  }
+
+  function doneDays(bill) {
+    const done = read('localStorage', DONE) || {};
+    return Array.isArray(done[slug(bill.id)]) ? done[slug(bill.id)] : [];
+  }
+
+  function markDone(bill, day) {
+    const done = read('localStorage', DONE) || {};
+    done[slug(bill.id)] = doneDays(bill).filter((d) => d !== day).concat(day);
+    keep('localStorage', DONE, done);
+  }
+
+  function outLink(text, url) {
+    const link = el('a', '', text);
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    return link;
+  }
+
+  function check() {
+    return svg('svg', { class: 'check', width: 30, height: 28, viewBox: '0 0 52 48', role: 'img', 'aria-label': 'Finished' }, [stroke('M10 28 L21 39 L47 6', '#E87722', 8)]);
+  }
+
+  // A blank line starts a paragraph and a line starting with "- " is a list item. Everything lands as plain text.
+  function writeBody(text) {
+    const out = [];
+    String(text).replace(/\r/g, '').split(/\n\s*\n/).forEach((block) => {
+      let list = null;
+      let words = [];
+      const flush = () => { if (words.length) out.push(el('p', '', words.join(' '))); words = []; };
+      block.split('\n').map((line) => line.trim()).filter(Boolean).forEach((line) => {
+        if (line.startsWith('- ')) {
+          flush();
+          if (!list) { list = el('ul'); out.push(list); }
+          list.append(el('li', '', line.slice(2)));
+        } else {
+          list = null;
+          words.push(line);
+        }
+      });
+      flush();
+    });
+    return out;
+  }
+
+  function sideBySide(data) {
+    if (!data.quote || !data.plain) return [];
+    const box = el('figure', 'words');
+    const bill = el('blockquote', 'bill-words');
+    bill.append(el('p', 'words-label', "The bill's own words"), el('p', '', data.quote));
+    if (data.where) bill.append(el('p', 'words-where', data.where));
+    const plain = el('figcaption', 'plain-words');
+    plain.append(el('p', 'words-label', 'In plain words'), el('p', '', data.plain));
+    box.append(bill, plain);
+    return [box];
+  }
+
+  // What the letters in this bill's number mean, and what that changes.
+  function letters(bill) {
+    const kind = bill.id.split(' ')[0];
+    const house = kind[0] === 'H';
+    const chamber = house ? 'House' : 'Senate';
+    const names = { B: ' Bill', JR: ' Joint Resolution', CR: ' Concurrent Resolution', R: ' Resolution' };
+    const rest = {
+      B: 'It starts in the Texas ' + chamber + ', then has to pass the ' + (house ? 'Senate' : 'House') + ' too before the governor decides.',
+      JR: 'It starts in the Texas ' + chamber + '. Two thirds of each chamber has to agree, and then Texas voters decide.',
+      CR: 'It starts in the Texas ' + chamber + ' and both chambers vote on it. It does not make a new law.',
+      R: 'Only the Texas ' + chamber + ' votes on it. It does not make a new law.'
+    };
+    const type = kind.slice(1);
+    const box = el('details', 'letters');
+    box.append(el('summary', '', 'What does ' + kind + ' mean?'), el('p', '', kind + ' stands for ' + chamber + names[type] + '. ' + rest[type]));
+    if (type === 'B') {
+      box.append(el('p', '', house
+        ? 'For you, that means House members hear it first. When it gets a House hearing, you can comment online from home. In the Senate, you call, write or go in person.'
+        : 'For you, that means senators hear it first, and the Senate has no online comment page. Early on, you call, write or go in person. If it reaches the House, you can comment online from home.'));
+    }
+    const more = el('p');
+    const link = el('a', '', 'More on HB, SB and how a bill moves');
+    link.href = '#basics';
+    more.append(link);
+    box.append(more);
+    return box;
+  }
+
+  function renderOverview(bill, lessons) {
+    const done = doneDays(bill);
+    const parts = [letters(bill), el('p', 'lead', bill.summary)];
+    hearingsFor(bill).forEach((h) => parts.push(hearingCard(h)));
+    if (lessons.length) {
+      const list = el('ol', 'days');
+      lessons.forEach((lesson) => {
+        const link = el('a');
+        link.href = '#bill/' + slug(bill.id) + '/' + lesson.day;
+        const words = el('span', 'day-words');
+        words.append(el('span', 'day-label', lesson.label), el('span', 'day-headline', lesson.data.headline));
+        link.append(el('span', 'day-no', String(lesson.day)), words);
+        if (done.includes(lesson.day)) link.append(check());
+        const item = el('li');
+        item.append(link);
+        list.append(item);
+      });
+      parts.push(el('h2', '', lessons.length === 5 ? 'Learn it in five days, or all at once' : 'Learn it'), list);
+    } else {
+      [['Who it affects', bill.affects], ['Who wrote it', bill.author]].forEach(([label, text]) => { if (text) parts.push(el('h2', '', label), el('p', '', text)); });
+    }
+    if (bill.status) parts.push(el('h2', '', 'Where it stands'), el('p', '', bill.status));
+    if (isCapitol(bill.historyUrl)) { const p = el('p'); p.append(outLink("Follow it on the Legislature's site", bill.historyUrl)); parts.push(p); }
+    return parts;
+  }
+
+  function renderLesson(bill, lesson) {
+    const data = lesson.data;
+    const parts = writeBody(data.body).concat(sideBySide(data));
+    if (lesson.day === 5) {
+      hearingsFor(bill).forEach((h) => parts.push(hearingCard(h)));
+      const p = el('p');
+      const link = el('a', '', 'See every way to speak up');
+      link.href = '#hearings';
+      p.append(link);
+      parts.push(p);
+    }
+    if (isCapitol(data.source)) {
+      const p = el('p', 'source', 'Where this comes from: ');
+      p.append(outLink(lesson.day === 3 && !data.source.includes('capitol.texas.gov') ? 'the official member page' : 'the bill on the Legislature\'s site', data.source));
+      parts.push(p);
+    }
+    return parts;
   }
 
   function renderBill() {
     const bill = openBill();
     const page = $('step-bill');
-    const waiting = billsState.status === 'loading';
-    page.classList.toggle('missing', !bill);
-    page.querySelector('.bill-body').hidden = !bill;
-    ['bill-url', 'bill-next'].forEach((id) => { $(id).hidden = !bill; });
+    const lessons = bill ? lessonsOf(bill) : [];
+    const day = Number(String(currentBill).split('/')[1]) || 0;
+    const lesson = lessons.find((l) => l.day === day) || null;
+    const after = lesson ? lessons.find((l) => l.day > day) : null;
+    ['bill-url', 'bill-next', 'bill-go'].forEach((id) => { $(id).hidden = !bill; });
     page.querySelector('[data-share]').hidden = !bill;
     page.querySelector('[data-share-status]').textContent = '';
-    $('bill-id').textContent = bill ? bill.id : '';
-    $('bill-title').textContent = bill ? bill.title : waiting ? 'Getting the bill' : "We don't have that bill here";
+    $('bill-back').textContent = lesson ? 'All of ' + bill.id : 'All the bills';
+    $('bill-back').href = lesson ? '#bill/' + slug(bill.id) : billsHash();
+    $('bill-title').textContent = lesson ? lesson.data.headline : bill ? bill.title : billsState.status === 'loading' ? 'Getting the bill' : "We don't have that bill here";
+    $('bill-id').textContent = !bill ? '' : lesson ? bill.id + ', day ' + lesson.day + ': ' + lesson.label : bill.id;
+    $('bill-body').replaceChildren(...(!bill ? [] : lesson ? renderLesson(bill, lesson) : renderOverview(bill, lessons)));
     if (!bill) return;
-    $('bill-summary').textContent = bill.summary;
-    [['bill-affects', bill.affects], ['bill-author', bill.author], ['bill-status', bill.status]].forEach(([id, text]) => {
-      $(id).textContent = text || '';
-      $(id).hidden = !text;
-      $(id).previousElementSibling.hidden = !text;
-    });
     $('bill-url').href = bill.url;
-    const history = /^https:\/\/capitol\.texas\.gov\//.test(bill.historyUrl) ? bill.historyUrl : '';
-    $('bill-history').hidden = !history;
-    if (history) $('bill-history').href = history;
-    $('bill-next').hidden = billsState.list.length < 2;
+    const next = nextBill(bill);
+    $('bill-next').hidden = !next || !!lesson;
+    if (next) $('bill-next').href = '#bill/' + slug(next.id);
+    // The main button always moves the learning forward.
+    const todo = lessons.find((l) => !doneDays(bill).includes(l.day));
+    const target = lesson ? after : todo || lessons[0];
+    $('bill-go').hidden = !target && !lesson;
+    $('bill-go').textContent = lesson ? (after ? 'Next: ' + after.label.toLowerCase().replace(', and how to speak up', '') : 'Finish this bill') : todo && todo.day > 1 ? 'Keep going' : 'Start learning';
+    $('bill-go').href = '#bill/' + slug(bill.id) + (target ? '/' + target.day : '');
+    $('bill-go').onclick = lesson ? () => markDone(bill, lesson.day) : null;
   }
 
-  function nextBill() {
+  function nextBill(bill) {
     const all = billGroups().reduce((list, g) => list.concat(g.bills), []);
-    const at = all.indexOf(openBill());
-    window.location.hash = 'bill/' + slug(all[(at + 1) % all.length].id);
+    return all.length < 2 ? null : all[(all.indexOf(bill) + 1) % all.length];
+  }
+
+  // ---------- hearings ----------
+
+  function isHearing(h) {
+    return h && Array.isArray(h.billIds) && h.billIds.length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(h.date) && /^\d{2}:\d{2}$/.test(h.time) &&
+      (h.chamber === 'House' || h.chamber === 'Senate') && typeof h.committee === 'string';
+  }
+
+  // A saved copy can be old, so anything already over is left out.
+  function savedHearings() {
+    const list = read('localStorage', SAVED_HEARINGS);
+    return Array.isArray(list) ? list.filter(isHearing) : [];
+  }
+
+  function upcoming() {
+    const now = austinToday();
+    return billsState.hearings.filter((h) => h.date >= now);
+  }
+
+  function hearingsFor(bill) {
+    return upcoming().filter((h) => h.billIds.includes(bill.id));
+  }
+
+  function clock(text) {
+    const [h, m] = text.split(':').map(Number);
+    return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? 'am' : 'pm');
+  }
+
+  function hearingCard(h) {
+    const card = el('div', 'hearing');
+    card.append(el('p', 'hearing-when', longDate(h.date) + ', ' + clock(h.time)),
+      el('p', '', 'Texas ' + h.chamber + ', ' + h.committee + (h.place ? ', ' + h.place : '')));
+    if (currentStep === 'hearings') {
+      const list = el('p', 'hearing-bills');
+      h.billIds.forEach((id, i) => {
+        const bill = billsState.list.find((b) => b.id === id);
+        if (!bill) return;
+        const link = el('a', '', id + ': ' + bill.title);
+        link.href = '#bill/' + slug(id);
+        list.append(link);
+      });
+      card.append(list);
+    }
+    card.append(el('p', '', h.invited
+      ? 'Only invited speakers will talk at this one. ' + (h.chamber === 'House' ? 'You can still comment from home.' : 'You can still call or write before then.')
+      : h.chamber === 'House' ? 'You can comment from home, or speak in person.' : 'You can speak in person, or call or write before then.'));
+    const links = el('p', 'hearing-links');
+    if (/^https:\/\/comments\.house\.texas\.gov\//.test(h.commentUrl)) links.append(outLink('Write a comment', h.commentUrl));
+    if (isCapitol(h.noticeUrl)) links.append(outLink('Official notice', h.noticeUrl));
+    card.append(links);
+    return card;
+  }
+
+  function renderHearings() {
+    const list = upcoming();
+    $('hearing-list').replaceChildren(...(list.length ? list.map(hearingCard)
+      : [el('p', '', "No hearings on our bills yet. We'll text you as soon as one is set in your topics.")]));
   }
 
   // ---------- contact details ----------
@@ -514,11 +730,20 @@
     return new Date(Date.UTC(y, m - 1, d));
   }
 
-  // Bill texts go out Mondays, Wednesdays and Fridays, Austin time.
+  function austinToday() {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  }
+
+  // Lessons go out on weekdays, Austin time.
   function nextSendDay() {
-    const date = parseDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()));
-    do { date.setUTCDate(date.getUTCDate() + 1); } while (![1, 3, 5].includes(date.getUTCDay()));
+    const date = parseDate(austinToday());
+    do { date.setUTCDate(date.getUTCDate() + 1); } while ([0, 6].includes(date.getUTCDay()));
     return date;
+  }
+
+  function longDate(text) {
+    const date = parseDate(text);
+    return DAYS[date.getUTCDay()] + ' ' + MONTHS[date.getUTCMonth()] + ' ' + date.getUTCDate();
   }
 
   function hasBills() {
@@ -703,7 +928,6 @@
     });
     $('form').addEventListener('submit', submit);
     $('bills-retry').addEventListener('click', () => { loadBills(); $('step-bills').querySelector('h1').focus(); });
-    $('bill-next').addEventListener('click', nextBill);
     document.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', share));
     window.addEventListener('hashchange', () => route(true));
     window.addEventListener('resize', () => { if (currentStep === 'in') fitTitle(); });

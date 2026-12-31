@@ -31,16 +31,25 @@ def bills():
                    author='Rep. Example, House District 000', status='Filed, not yet sent to a committee',
                    url=f'https://capitol.texas.gov/tlodocs/90R/billtext/html/HB0{n}I.htm',
                    historyUrl=f'https://capitol.texas.gov/BillLookup/History.aspx?LegSess=90R&Bill=HB{n}')
+        row['lessons'] = [dict(kind=k, headline=f'{h} for HB {n}', body='The first paragraph says it simply.\n\nWhat changes:\n- One thing\n- Another thing\n\nA last thought.',
+                               quote='A covered facility shall report the total volume of water consumed.' if k == 'bill_plain' else '', where='Section 1' if k == 'bill_plain' else '',
+                               plain='Big data centers have to say how much water they use.' if k == 'bill_plain' else '', source=row['url'])
+                          for k, h in (('bill_plain', 'A water report'), ('who_it_affects', 'Families nearby'), ('who_wrote', 'Meet the author'), ('what_to_ask', 'Four questions'), ('speak_up', 'It is waiting'))]
         row.update(kw)
         return row
     return [one(9001, ['data-centers'], 'Make big data centers report their power and water use', 1),
             one(9002, ['education', 'checking-ai'], 'Test AI tools before schools use them with students', 2),
             one(9003, ['data-centers'], 'End the sales tax break for new data centers', 3),
-            one(9004, ['pricing'], 'Stop landlords from sharing rent data to set prices', 4, affects='', historyUrl='javascript:alert(1)')]
+            one(9004, ['pricing'], 'Stop landlords from sharing rent data to set prices', 4, affects='', historyUrl='javascript:alert(1)', lessons=[])]
+
+def hearings():
+    return [dict(billIds=['HB 9001', 'HB 9003'], chamber='House', committee='State Affairs', date='2027-02-09', time='08:00', place='JHR 120', invited=False,
+                 noticeUrl='https://capitol.texas.gov/tlodocs/90R/schedules/html/C450.HTM', commentUrl='https://comments.house.texas.gov/home?c=c450'),
+            dict(billIds=['HB 9002'], chamber='Senate', committee='Education', date='2027-02-10', time='13:30', place='E1.028', invited=True, noticeUrl='javascript:alert(1)', commentUrl='')]
 
 class Fake:
     def __init__(self, **kw):
-        self.textsLive = False; self.requireEmail = False; self.list = bills(); self.get_fails = 0
+        self.textsLive = False; self.requireEmail = False; self.list = bills(); self.hearings = hearings(); self.get_fails = 0
         self.posts = []; self.answer = None; self.hold = False; self.held = []; self.abort = False
         self.__dict__.update(kw)
 
@@ -53,7 +62,7 @@ class Fake:
             if self.get_fails:
                 self.get_fails -= 1
                 return route.fulfill(json={'ok': False, 'error': 'server'}, headers=CORS)
-            return route.fulfill(json=dict(ok=True, textsLive=self.textsLive, requireEmail=self.requireEmail, visitsOpen=False, bills=self.list), headers=CORS)
+            return route.fulfill(json=dict(ok=True, textsLive=self.textsLive, requireEmail=self.requireEmail, visitsOpen=False, bills=self.list, hearings=self.hearings), headers=CORS)
         body = json.loads(req.post_data)
         self.posts.append(body)
         check(req.headers['content-type'] == 'text/plain;charset=utf-8', 'post content type')
@@ -89,7 +98,7 @@ LAYOUT = r"""() => {
   if (document.documentElement.scrollWidth > vw) out.push('horizontal scroll ' + document.documentElement.scrollWidth);
   const root = document.querySelector('.step:not([hidden])') || document.querySelector('main');
   const main = document.querySelector('main').getBoundingClientRect();
-  const seen = (e) => !e.closest('.trap,[hidden]') && getComputedStyle(e).visibility !== 'hidden';
+  const seen = (e) => !e.closest('.trap,[hidden]') && !(e.closest('details:not([open])') && !e.closest('summary')) && getComputedStyle(e).visibility !== 'hidden';
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let n; (n = walker.nextNode());) {
     const e = n.parentElement;
@@ -172,6 +181,9 @@ with sync_playwright() as p:
         send(page); page.wait_for_timeout(100); hook('in')
         page.click('#step-in [data-go=bills]'); step(page, 'bills'); hook('bills')
         page.click('.bill-row'); page.wait_for_selector('#step-bill:not([hidden])'); hook('bill')
+        page.click('#bill-go'); page.wait_for_function("document.getElementById('bill-id').textContent.includes('day 1')"); hook('lesson')
+        page.goto(BASE + '#hearings'); step(page, 'hearings'); page.wait_for_selector('#hearing-list .hearing'); hook('hearings')
+        page.goto(BASE + '#basics'); step(page, 'basics'); hook('basics')
         done(page, tag)
 
     # Flow, history, storage, disabled states.
@@ -274,7 +286,7 @@ with sync_playwright() as p:
         done(page, tag)
 
     # The first text day is the next Monday, Wednesday or Friday after today in Austin.
-    for now, want in [('2027-01-04T15:00:00Z', 'WED JAN  6'), ('2027-01-08T20:00:00Z', 'MON JAN 11'), ('2027-01-05T05:30:00Z', 'WED JAN  6'), ('2027-01-05T07:00:00Z', 'WED JAN  6'), ('2027-01-30T18:00:00Z', 'MON FEB  1')]:
+    for now, want in [('2027-01-04T15:00:00Z', 'TUE JAN  5'), ('2027-01-08T20:00:00Z', 'MON JAN 11'), ('2027-01-05T05:30:00Z', 'TUE JAN  5'), ('2027-01-05T07:00:00Z', 'WED JAN  6'), ('2027-02-12T01:00:00Z', 'FRI FEB 12'), ('2027-01-30T18:00:00Z', 'MON FEB  1')]:
         page = open_page(browser, Fake(textsLive=True), reduced_motion='reduce'); page.clock.install(time=now); page.reload(); walk(page); send(page)
         row = page.eval_on_selector('.flaps', "r => [...r.children].map(c => c.textContent || ' ').join('')")
         check(row == want, f'first text at {now}: {row}')
@@ -296,15 +308,37 @@ with sync_playwright() as p:
     check(page.inner_text('#bills-signup') == 'Get these by text' and page.locator('.bill-group.mine').count() == 0, 'bills before sign-up')
     page.click('.bill-row >> nth=0'); page.wait_for_selector('#step-bill:not([hidden])')
     check(page.url.endswith('#bill/HB-9001') and page.evaluate('document.activeElement.id') == 'bill-title', 'bill address and focus')
-    check('capitol.texas.gov/tlodocs' in page.get_attribute('#bill-url', 'href') and 'History' in page.get_attribute('#bill-history', 'href'), 'links to the real bill')
+    check('capitol.texas.gov/tlodocs' in page.get_attribute('#bill-url', 'href') and page.locator('#bill-body a[href*=History]').count() == 1, 'links to the real bill')
     page.evaluate("Object.defineProperty(navigator, 'share', {value: undefined})")
     page.click('#step-bill [data-share]'); page.wait_for_selector('#step-bill [data-share-status]:not(:empty)')
     check(page.evaluate('navigator.clipboard.readText()') == BASE + '#bill/HB-9001', 'share one bill')
+    # The five days, in order, with progress kept.
+    check(page.locator('.days a').count() == 5 and page.inner_text('#bill-go') == 'Start learning', 'five days listed')
+    check('Tuesday February 9, 8:00am' in page.inner_text('#bill-body') and page.locator('.hearing a').count() == 2, 'hearing on the bill')
+    page.click('#bill-go'); page.wait_for_function("document.getElementById('bill-id').textContent.includes('day 1')")
+    check(page.url.endswith('#bill/HB-9001/1') and page.evaluate('document.activeElement.id') == 'bill-title', 'lesson address and focus')
+    check(page.locator('#bill-body ul li').count() == 2 and page.locator('.bill-words').count() == 1 and 'Section 1' in page.inner_text('.bill-words'), 'lesson parts')
+    for day in range(2, 6):
+        page.click('#bill-go'); page.wait_for_function(f"document.getElementById('bill-id').textContent.includes('day {day}')")
+    check(page.inner_text('#bill-go') == 'Finish this bill' and page.locator('#bill-body .hearing').count() == 1 and page.locator('#bill-body a[href="#hearings"]').count() == 1, 'day five ends with speaking up')
+    page.click('#bill-go'); page.wait_for_selector('.days'); check(page.locator('.days .check').count() == 5, 'all five checked off')
+    page.reload(); page.wait_for_selector('.days .check'); page.click('#bill-back'); step(page, 'bills')
+    check('Finished' in page.locator('.bill-row').first.inner_text() and '5 lessons' in page.locator('.bill-row').nth(1).inner_text(), 'progress on the list')
+    page.click('.bill-row >> nth=0'); page.wait_for_selector('#step-bill:not([hidden])')
+    page.goto(BASE + '#bill/HB-9001'); page.wait_for_selector('.letters'); page.click('.letters summary')
+    check('House Bill' in page.inner_text('.letters') and 'comment online from home' in page.inner_text('.letters'), 'letters explained')
+    page.click('.letters a'); step(page, 'basics'); check('SB is a Senate Bill' in page.inner_text('#step-basics'), 'basics page')
+    # Hearings page.
+    page.goto(BASE + '#hearings'); step(page, 'hearings'); page.wait_for_selector('#hearing-list .hearing')
+    words = page.inner_text('#hearing-list')
+    check('HB 9001: ' in words and 'HB 9003: ' in words and 'Only invited speakers' in words and page.locator('#hearing-list a[href^="javascript"]').count() == 0, 'hearing list')
+    check("can't testify by phone" in page.inner_text('.hearings'), 'honest about phones')
+    page.goto(BASE + '#bill/HB-9001'); page.wait_for_selector('#step-bill:not([hidden])')
     seen = {page.inner_text('#bill-id')}
     for _ in range(3): page.click('#bill-next'); page.wait_for_timeout(60); seen.add(page.inner_text('#bill-id'))
     check(len(seen) == 4, f'next bill visits all {seen}')
     page.goto(BASE + '#bill/hb-9004'); page.wait_for_function("document.getElementById('bill-id').textContent === 'HB 9004'")
-    check(not page.is_visible('#bill-affects') and not page.is_visible('#bill-history') and 'Who it affects' not in page.inner_text('#step-bill'), 'missing parts stay hidden')
+    check(page.locator('#bill-body a[href^="javascript"]').count() == 0 and not page.is_visible('.days') and 'Who it affects' not in page.inner_text('#step-bill') and 'Who wrote it' in page.inner_text('#step-bill') and not page.is_visible('#bill-go'), 'missing parts stay hidden')
     page.goto(BASE + '#bill/HB-1'); page.wait_for_function("document.getElementById('bill-title').textContent.includes(\"don't have\")")
     check(not page.is_visible('#bill-url') and page.is_visible('#step-bill .back'), 'unknown bill')
     layout(page, 'unknown bill'); check(not fake.posts, 'reading sends nothing')

@@ -37,7 +37,7 @@ try:
         assert person['topics'] == 'data-centers, jobs' and not person['speak_mode'] and not person['available_dates'], person
         assert not s['tabs']['Roster'] and not s['events'] and not s['texts']
         shown = page.evaluate('window.CAPITOL.CONSENT_TEXT')
-        assert s['tabs']['Consent'][0]['consent_text'] == shown == ' '.join(shown.split()) and 'Up to 15 texts a month' in shown
+        assert s['tabs']['Consent'][0]['consent_text'] == shown == ' '.join(shown.split()) and 'Up to 30 texts a month' in shown
         assert len(s['mail']) == 1 and not s['tabs']['Problems'] and not s['tabs']['TextLog']
 
         # The page shows the approved bills from the Sheet and none of the others.
@@ -47,7 +47,17 @@ try:
         assert ids == {r['bill_id'] for r in rows if r['approval'] == 'approved'} and len(ids) < len(rows), ids
         page.click('.bill-row'); page.wait_for_selector('#step-bill:not([hidden])')
         row = next(r for r in rows if r['bill_id'] == page.inner_text('#bill-id'))
-        assert page.inner_text('#bill-summary') == row['summary_plain'] and page.get_attribute('#bill-url', 'href') == row['bill_url']
+        assert page.inner_text('.lead') == row['summary_plain'] and page.get_attribute('#bill-url', 'href') == row['bill_url']
+        # Every approved lesson opens with the Sheet's own words, and the hearing page shows what is approved.
+        page.click('#bill-go')
+        for day, kind in enumerate(['bill_plain', 'who_it_affects', 'who_wrote', 'what_to_ask', 'speak_up'], 1):
+            page.wait_for_function(f"document.getElementById('bill-id').textContent.includes('day {day}')")
+            lesson = next(r for r in s['tabs']['BillTexts'] if r['bill_id'] == row['bill_id'] and r['kind'] == kind)
+            assert page.inner_text('#bill-title') == lesson['lesson_headline'], (day, lesson['lesson_headline'])
+            page.click('#bill-go')
+        page.wait_for_selector('.days'); assert page.locator('.days .check').count() == 5
+        page.goto(URL + '/#hearings'); page.wait_for_selector('#hearing-list .hearing')
+        assert page.locator('#hearing-list .hearing').count() == 2
 
         # Texts on: a hello goes out at sign-up, and the page says so.
         urllib.request.urlopen(urllib.request.Request(URL + '/__set', data=json.dumps({'texts_live': 'yes'}).encode(), method='POST'))

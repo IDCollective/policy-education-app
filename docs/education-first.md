@@ -119,3 +119,10 @@ Columns: bill_id, chamber (`House` or `Senate`), committee, date, time, place, t
 ## API
 
 `bills` answers also carry `hearings:[{billIds, chamber, committee, date, time, place, invited, noticeUrl, commentUrl}]` (approved, not started, grouped, soonest first), and each bill gains `lessons:[{kind, headline, body, quote, where, plain, source}]` with only the approved ones, in order. `affects` and `author` stay. Answers can now pass CacheService's 100 KB limit per entry, so split the cached copy into pieces.
+
+## Wording registered with Twilio (December 31, 2026)
+
+Real texts must keep these shapes, or phone companies can block them.
+
+- Lesson: `Intentional Data Collective: HB 605, day 1 of 5. {the lesson itself, in full sentences} The bill: {bill_url}` The lesson is taught in the text, never behind a link. The only link is the bill. Up to 640 characters, plain characters only.
+- Hearing: `Intentional Data Collective: HB 605 has a Texas House hearing {date} at {time}, room {room}. You can comment from home or speak in person. Here's how: {site_url}/#hearings Reply STOP to opt out.`

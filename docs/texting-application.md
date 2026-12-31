@@ -32,13 +32,11 @@ The EIN was issued October 27, 2026. Twilio says new EINs can take 30 to 90 days
 Intentional Data Collective is an Austin nonprofit. We text community members who signed up on our website to learn about AI bills in the Texas Legislature. Messages welcome them, then explain one bill at a time in plain words: what it would do, who it affects, and who wrote it. We may also invite people to optional community events and visits. The messages are nonpartisan and educational. We do not ask for donations or support candidates.
 
 **How people opt in**
-People sign up at https://aipolicy.intentionaldata.org. After choosing topics, they enter their mobile number and check a box that starts out unchecked. The box reads: "Yes, Intentional Data Collective can text me about AI policy, including bills in my topics and ways I can take part. Up to 15 texts a month. Msg and data rates may apply. Reply STOP to opt out, HELP for help." The privacy note and texting terms are linked on the page: https://aipolicy.intentionaldata.org/privacy.html and https://aipolicy.intentionaldata.org/terms.html. We save the date, time and exact wording each person agreed to. The website is the only way to opt in.
+People sign up at https://aipolicy.intentionaldata.org. After choosing topics, they enter their mobile number and check a box that starts out unchecked. The box reads: "Yes, Intentional Data Collective can text me about AI policy, including bills in my topics, hearings and ways I can take part. Up to 30 texts a month. Msg and data rates may apply. Reply STOP to opt out, HELP for help." The privacy note and texting terms are linked on the page: https://aipolicy.intentionaldata.org/privacy.html and https://aipolicy.intentionaldata.org/terms.html. We save the date, time and exact wording each person agreed to. The website is the only way to opt in.
 
 **Sample messages**
-1. Hi [first name], it's Intentional Data Collective. We'll text you about AI bills on [topics]. Read them any time: https://aipolicy.intentionaldata.org Reply STOP to opt out, HELP for help.
-2. Intentional Data Collective: [Bill number] would [what it does in plain words]. Read it: [link to the bill on capitol.texas.gov]
-3. Intentional Data Collective: Who [bill number] affects: [who, in plain words]. Read it: [link to the bill]
-4. Intentional Data Collective: [Bill number] was written by [author, chamber and district]. [Where it stands.] Read it: [link to the bill]
+1. Intentional Data Collective: HB 605, day 1 of 5. What it would do: create a new state agency, the Texas Department of Artificial Intelligence, led by five people the governor picks. It would keep a public list of the AI systems state agencies use, check the higher-risk ones on a schedule, and explain each of those in plain language for anyone to read. HB means House Bill, so it starts in the Texas House. The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm
+2. Intentional Data Collective: HB 605 has a Texas House hearing [date] at [time], room [room]. You can comment from home or speak in person. Here's how: https://aipolicy.intentionaldata.org/#hearings Reply STOP to opt out.
 
 Links in messages: yes. Phone numbers in messages: no.
 
@@ -50,6 +48,6 @@ You're opted out of Intentional Data Collective texts and won't get any more. Re
 
 ## How many texts
 
-At most three a week, which is 14 in the longest month, plus one welcome text. The consent box says up to 15 a month. Visits in March are optional and will need their own yes, because a visit can take up to 14 texts by itself.
+One lesson each weekday, which is 23 in the longest month, one welcome, and hearing alerts. The code never sends anyone more than 30 in a month. Visits in March are optional and will need their own yes.
 
 Source: Twilio, "Gather the required business information", read December 22, 2026: https://www.twilio.com/docs/messaging/compliance/a2p-10dlc/collect-business-info

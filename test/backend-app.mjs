@@ -34,7 +34,7 @@ const snapshot = (fakes) => JSON.stringify({
 
 test('setup makes every tab, seeds visits, and a second run changes nothing', () => {
   const { fakes, app } = start();
-  assert.deepEqual(fakes.ss.sheets.map((s) => s.name), ['Sheet1', 'People', 'Consent', 'Visits', 'Roster', 'TextLog', 'Settings', 'Problems', 'Bills', 'BillTexts', 'Sends']);
+  assert.deepEqual(fakes.ss.sheets.map((s) => s.name), ['Sheet1', 'People', 'Consent', 'Visits', 'Roster', 'TextLog', 'Settings', 'Problems', 'Bills', 'BillTexts', 'Hearings', 'Sends']);
   for (const s of fakes.ss.sheets.slice(1)) {
     assert.equal(s.frozen, 1);
     assert.equal(s.getRange(1, 1).getFontWeight(), 'bold');

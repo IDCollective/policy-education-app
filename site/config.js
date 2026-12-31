@@ -4,7 +4,7 @@ window.CAPITOL = {
   ENDPOINT: '',
   CONTACT_EMAIL: '[contact email]',
   CONSENT_VERSION: '2026-12-31',
-  CONSENT_TEXT: 'Yes, Intentional Data Collective can text me about AI policy, including bills in my topics and ways I can take part. Up to 15 texts a month. Msg and data rates may apply. Reply STOP to opt out, HELP for help.',
+  CONSENT_TEXT: 'Yes, Intentional Data Collective can text me about AI policy, including bills in my topics, hearings and ways I can take part. Up to 30 texts a month. Msg and data rates may apply. Reply STOP to opt out, HELP for help.',
   // The part of the consent sentence shown in bold.
   CONSENT_BOLD: 'Yes, Intentional Data Collective can text me',
   TOPICS: [

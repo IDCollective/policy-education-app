@@ -31,6 +31,12 @@ function fill(fakes, name, header, value, match = () => true) {
   const col = column(fakes, name, header);
   tab(fakes, name).forEach((r, i) => { if (match(r)) fakes.ss.getSheetByName(name).getRange(i + 2, col).setValue(value); });
 }
+// Made-up data-centers bills, each with its own id in the words.
+const manyBills = (n) => Array.from({ length: n }, (_, i) => {
+  const b = JSON.parse(JSON.stringify(sampleBills()[0]).replaceAll('HB 9001', `HB ${9100 + i}`));
+  b.priority = i + 1;
+  return b;
+});
 const set = (fakes, key, value) => setCell(fakes, 'Settings', { key }, 'value', value);
 const body = (extra = {}) => ({
   action: 'signup', requestId: `bills-request-${++counter}`, firstName: 'Maria', lastInitial: 'g',
@@ -57,42 +63,36 @@ function runDays(fakes, app, from, days) {
   }
 }
 
-test('three texts a bill in order, by priority, one a send day, then nothing', () => {
+test('five texts a bill in order, by priority, one each weekday, then nothing', () => {
   const { fakes, app } = start();
   join(fakes, app, {});
   runDays(fakes, app, '2027-01-04T06:00:00Z', 42);
   const want = ['HB 9001', 'SB 9003', 'SB 9005', 'HB 9007'].flatMap((b) => core.TEXT_KINDS.map((k) => `${b} ${k}`));
   assert.deepEqual(what(fakes), want);
-  assert.equal(fakes.fetches.length, 12);
-  assert.equal(new Set(sent(fakes)).size, 12);
+  assert.equal(fakes.fetches.length, 20);
+  assert.equal(new Set(sent(fakes)).size, 20);
   for (const f of fakes.fetches) {
     const day = new Date(formatDate(new Date(f.at), 'America/Chicago', 'yyyy-MM-dd') + 'T12:00:00Z').getUTCDay();
-    assert.ok([1, 3, 5].includes(day));
+    assert.ok([1, 2, 3, 4, 5].includes(day));
     assert.equal(formatDate(new Date(f.at), 'America/Chicago', 'HH'), '10');
   }
-  assert.deepEqual(tab(fakes, 'Sends').map((r) => r.status), Array(12).fill('sent'));
+  assert.deepEqual(tab(fakes, 'Sends').map((r) => r.status), Array(20).fill('sent'));
 });
 
-test('never more than 14 bill texts in a month', () => {
-  const many = Array.from({ length: 12 }, (_, i) => {
-    const b = structuredClone(sampleBills()[0]);
-    b.bill_id = `HB ${9100 + i}`;
-    b.priority = i + 1;
-    return b;
-  });
-  const { fakes, app } = start({ bills: many, now: '2027-03-01T00:00:00Z' });
+test('never more than 23 lessons in a month, one each weekday', () => {
+  const { fakes, app } = start({ bills: manyBills(12), now: '2027-03-01T00:00:00Z' });
   join(fakes, app, {});
   runDays(fakes, app, '2027-03-01T06:00:00Z', 31);
-  assert.equal(fakes.fetches.length, 14);
+  assert.equal(fakes.fetches.length, 23);
 });
 
-test('send window is Mon, Wed, Fri 10:00 to 13:59 Austin, through the March clock change', () => {
+test('lessons go weekdays 10:00 to 13:59 Austin, through the March clock change', () => {
   const cases = [
     ['2027-03-08T15:59:00Z', 0], ['2027-03-08T16:00:00Z', 1], ['2027-03-08T19:59:00Z', 1], ['2027-03-08T20:00:00Z', 0],
     // Clocks move on March 14, so Austin is one hour closer to UTC.
     ['2027-03-15T14:59:00Z', 0], ['2027-03-15T15:00:00Z', 1], ['2027-03-15T18:59:00Z', 1], ['2027-03-15T19:00:00Z', 0],
-    ['2027-03-09T17:00:00Z', 0], ['2027-03-11T17:00:00Z', 0], ['2027-03-13T17:00:00Z', 0], ['2027-03-14T17:00:00Z', 0],
-    ['2027-03-17T17:00:00Z', 1], ['2027-03-19T17:00:00Z', 1]
+    ['2027-03-09T17:00:00Z', 1], ['2027-03-11T17:00:00Z', 1], ['2027-03-13T17:00:00Z', 0], ['2027-03-14T17:00:00Z', 0],
+    ['2027-03-20T17:00:00Z', 0], ['2027-03-19T17:00:00Z', 1]
   ];
   for (const [now, n] of cases) {
     const { fakes, app } = start({ now });
@@ -132,7 +132,7 @@ test('nothing sends unless live, active, and both bill and exact text are approv
     assert.equal(f.fetches.length, 0, approval);
     assert.equal(tab(f, 'Sends').length, 0);
     // A bill that is not approved is passed over for the next approved one.
-    assert.match(sent(run((x) => fill(x, 'Bills', 'approval', approval, first)))[0], /^Intentional Data Collective: SB 9003\./);
+    assert.match(sent(run((x) => fill(x, 'Bills', 'approval', approval, first)))[0], /^Intentional Data Collective: SB 9003, day 1 of 5\. /);
   }
 });
 
@@ -153,8 +153,8 @@ test('a bill under two topics matches either and is sent once', () => {
   runDays(fakes, app, '2027-01-04T06:00:00Z', 28);
   const ids = tab(fakes, 'People').map((p) => p.person_id);
   const by = (id) => tab(fakes, 'Sends').filter((r) => r.person_id === id).map((r) => r.bill_id);
-  assert.deepEqual(by(ids[0]), Array(3).fill('HB 9006'));
-  assert.deepEqual(by(ids[1]), [...Array(3).fill('HB 9002'), ...Array(3).fill('HB 9006')]);
+  assert.deepEqual(by(ids[0]), Array(5).fill('HB 9006'));
+  assert.deepEqual(by(ids[1]), [...Array(5).fill('HB 9002'), ...Array(5).fill('HB 9006')]);
 });
 
 test('ties break by bill id and a blank priority goes last', () => {
@@ -226,7 +226,7 @@ test('sorting tabs in the middle of a run changes nothing', () => {
   assert.deepEqual(tab(fakes, 'Sends').map((r) => r.status), ['sent', 'sent', 'sent']);
   at(fakes, '2027-01-06T16:30:00Z');
   app.hourlyTick();
-  assert.equal(sent(fakes).slice(3).filter((b) => b.includes('matters to this group')).length, 3);
+  assert.equal(sent(fakes).slice(3).filter((b) => b.includes(', day 2 of 5. ')).length, 3);
 });
 
 test('a doubled person row still gets one text, and one opted-out copy stops it', () => {
@@ -313,11 +313,14 @@ test('a run stops after about four and a half minutes and the next one carries o
 
 test('a text that breaks a rule does not send and shows in Problems once', () => {
   const url = sampleBills()[0].bill_url;
-  const good = `Intentional Data Collective: hello ${url}`;
+  const startWith = 'Intentional Data Collective: HB 9001, day 1 of 5. ';
+  const sized = (n) => `${startWith}${'x'.repeat(n - startWith.length - url.length - 1)} ${url}`;
   const broken = {
-    body: [`Hello ${url}`, `Intentional Data Collective: ${'x'.repeat(300)} ${url}`, 'Intentional Data Collective: no link',
-      `Intentional Data Collective: ${url}0`],
-    source_url: [''], source_excerpt: ['']
+    body: [`Hello ${url}`, `Intentional Data Collective: HB 9001, day 2 of 5. ${url}`, `Intentional Data Collective: HB 900, day 1 of 5. ${url}`,
+      sized(641), `${startWith}no link`, `${startWith}${url}0`, `${startWith}It\u2019s here ${url}`, `${startWith}\u201cQuoted\u201d ${url}`,
+      `${startWith}Hi \u{1F44B} ${url}`, `${startWith}a \u2014 b ${url}`],
+    source_url: ['', 'https://example.com/x', 'https://house.texas.gov/x'], source_excerpt: [''],
+    lesson_headline: [''], lesson_body: [''], plain_words: ['']
   };
   for (const [col, values] of Object.entries(broken)) {
     for (const value of values) {
@@ -333,7 +336,9 @@ test('a text that breaks a rule does not send and shows in Problems once', () =>
       assert.equal(tab(fakes, 'Problems').length, 1, value);
     }
   }
-  assert.equal(core.textProblem({ count: 1, body: good + '.', sourceUrl: 'u', sourceExcerpt: 'e' }, url), '');
+  const text = { count: 1, kind: 'bill_plain', body: sized(640), sourceUrl: url, sourceExcerpt: 'e' };
+  assert.equal(core.textProblem(text, url, 'HB 9001'), '');
+  assert.equal(core.textProblem({ ...text, body: `${startWith}[a] {b} ~ 5\u20ac\nnext ${url}.` }, url, 'hb9001'), '');
   const { fakes, app } = start();
   join(fakes, app, {});
   const [row] = tab(fakes, 'BillTexts');
@@ -350,7 +355,7 @@ test('GET bills lists approved bills only, in order, and survives a broken cache
   const answer = getBills(app);
   assert.deepEqual([answer.ok, answer.textsLive, answer.requireEmail, answer.visitsOpen], [true, false, false, false]);
   assert.deepEqual(answer.bills.map((b) => b.id), ['HB 9001', 'HB 9002', 'HB 9004', 'HB 9006']);
-  assert.deepEqual(Object.keys(answer.bills[0]), ['id', 'topics', 'priority', 'title', 'summary', 'affects', 'author', 'status', 'url', 'historyUrl']);
+  assert.deepEqual(Object.keys(answer.bills[0]), ['id', 'topics', 'priority', 'title', 'summary', 'affects', 'author', 'status', 'url', 'historyUrl', 'lessons']);
   assert.deepEqual(answer.bills[3].topics, ['education', 'checking-ai']);
 
   fill(fakes, 'Bills', 'approval', 'hold');
@@ -391,8 +396,8 @@ test('welcome stays under 320 and the email is honest about texts', () => {
   assert.match(text, /Reply STOP to opt out, HELP for help\./);
   for (const live of [true, false]) {
     const mail = core.billsEmail('Ana', ['jobs'], '', live, false);
-    assert.equal(mail.body.includes('Mondays, Wednesdays and Fridays'), live);
-    assert.match(mail.body, /Capitol visits open in March\./);
+    assert.equal(mail.body.includes('on weekdays'), live);
+    assert.match(mail.body, /visit the Capitol with us/);
     assert.ok(!(mail.subject + mail.body + text).includes('\u2014'));
   }
 });
@@ -421,16 +426,16 @@ test('loading bills keeps approved words until a newer version arrives', () => {
   app.addBills_(bills);
   let row = tab(fakes, 'Bills')[0];
   assert.deepEqual([row.title_plain, row.priority, row.approval], ['My own title', 9, 'approved']);
-  assert.deepEqual([tab(fakes, 'Bills').length, tab(fakes, 'BillTexts').length], [7, 21]);
+  assert.deepEqual([tab(fakes, 'Bills').length, tab(fakes, 'BillTexts').length], [7, 35]);
   getBills(app);
 
   bills[0].text_version = '2';
-  bills[0].texts.who_wrote.body = `Intentional Data Collective: new words ${bills[0].bill_url}`;
+  bills[0].texts.who_wrote.body = `Intentional Data Collective: HB 9001, day 3 of 5. new words ${bills[0].bill_url}`;
   app.addBills_(bills);
   row = tab(fakes, 'Bills')[0];
   assert.deepEqual([row.title_plain, row.approval, row.approved_at, row.text_version], ['Changed', 'needs review', '', '2']);
   const texts = tab(fakes, 'BillTexts').filter((r) => r.bill_id === 'HB 9001');
-  assert.deepEqual(texts.map((r) => r.approval), Array(3).fill('needs review'));
+  assert.deepEqual(texts.map((r) => r.approval), Array(5).fill('needs review'));
   assert.match(texts[2].body, /new words/);
   assert.ok(!getBills(app).bills.some((b) => b.id === 'HB 9001'), 'cache was cleared');
   // An older file never undoes a newer one.
@@ -438,13 +443,15 @@ test('loading bills keeps approved words until a newer version arrives', () => {
   assert.equal(tab(fakes, 'Bills')[0].title_plain, 'Changed');
 });
 
-test('approving shows the words and approves the bill with its three texts', () => {
+test('approving shows the words and approves the bill with its five days', () => {
   const { fakes, app } = start({ approve: false });
   fakes.active = { tab: 'BillTexts', row: 3 };
   fakes.confirm = 'NO';
   app.menuApproveBill();
   assert.ok(tab(fakes, 'Bills').every((r) => r.approval === 'needs review'));
-  for (const t of tab(fakes, 'BillTexts').slice(0, 3)) assert.ok(fakes.alerts.at(-2).includes(t.body));
+  for (const t of tab(fakes, 'BillTexts').slice(0, 5)) {
+    for (const words of [t.body, t.lesson_headline, t.lesson_body, t.source_url]) assert.ok(fakes.alerts.at(-2).includes(words));
+  }
 
   // Words edited while the question is open are not approved.
   fakes.confirm = 'YES';
@@ -457,7 +464,7 @@ test('approving shows the words and approves the bill with its three texts', () 
   fakes.active = { tab: 'Bills', row: 2 };
   app.menuApproveBill();
   assert.equal(fakes.alerts.at(-1), 'Approved HB 9001.');
-  assert.deepEqual(tab(fakes, 'BillTexts').map((r) => r.approval).slice(0, 4), ['approved', 'approved', 'approved', 'needs review']);
+  assert.deepEqual(tab(fakes, 'BillTexts').map((r) => r.approval).slice(0, 6), [...Array(5).fill('approved'), 'needs review']);
   assert.equal(tab(fakes, 'Bills')[0].approval, 'approved');
   assert.ok(tab(fakes, 'Bills')[0].approved_at);
 
@@ -492,7 +499,7 @@ test('show what sends next counts by bill and kind and names who waits', () => {
   fill(fakes, 'BillTexts', 'approval', 'needs review', (r) => r.bill_id === 'HB 9002');
   app.menuShowNext();
   const text = fakes.alerts.at(-1);
-  assert.match(text, /Next send day: Wed Jan 6/);
+  assert.match(text, /Next send day: Tue Jan 5/);
   assert.match(text, /- HB 9001 bill_plain: 2/);
   assert.match(text, /- HB 9002 bill_plain: 1 \(Lee G\)/);
   assert.equal(tab(fakes, 'Sends').length, 0);
@@ -517,7 +524,11 @@ test('bills.json is checked, and Code.gs works with or without Bills.gs', () => 
     (b) => { b.title_plain = 'a \u2014 b'; }, (b) => { b.summary_plain = ''; }, (b) => { b.bill_url = 'https://example.com'; },
     (b) => { delete b.texts.who_wrote; }, (b) => { b.texts.bill_plain.source_url = ''; },
     (b) => { b.texts.bill_plain.source_excerpt = ''; }, (b) => { b.texts.bill_plain.body = 'Intentional Data Collective: no link'; },
-    (b) => { b.texts.bill_plain.body += ' ' + 'x'.repeat(320); }
+    (b) => { b.texts.bill_plain.body += ' ' + 'x'.repeat(640); }, (b) => { b.texts.bill_plain.body += ' \u2019'; },
+    (b) => { b.texts.who_wrote.body = b.texts.who_wrote.body.replace('day 3', 'day 2'); },
+    (b) => { b.texts.speak_up.lesson_headline = ''; }, (b) => { b.texts.speak_up.lesson_body = 'x'.repeat(3001); },
+    (b) => { b.texts.bill_plain.plain_words = ''; }, (b) => { b.texts.bill_plain.lesson_headline = 'x'.repeat(121); },
+    (b) => { b.texts.bill_plain.source_url = 'https://senate.texas.gov/x'; }
   ];
   for (const change of breaks) {
     const b = structuredClone(sampleBills()[0]);

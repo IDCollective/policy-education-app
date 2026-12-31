@@ -2,7 +2,7 @@
 
 A free AI policy education app. It helps people learn the AI bills in front of Texas lawmakers, in plain words. From Intentional Data Collective.
 
-People can read the bills without signing up. If they sign up, they get three short texts a week about the bills in their topics. Visits to the Capitol are an optional extra that opens in March 2027, once the bill list is final. The finished visit sign-up is saved in this repo under the tag `visits-version`.
+People can read the bills without signing up. If they sign up, they get one short text each weekday that opens a lesson in the app, and a heads up when a bill in their topics gets a public hearing. Visits to the Capitol are an optional extra that opens in March 2027, once the bill list is final. The finished visit sign-up is saved in this repo under the tag `visits-version`.
 
 - `site/` is the app people see, served by GitHub Pages at aipolicy.intentionaldata.org. People use it from the link, or put it on their phone from there. No app store is involved.
 - `backend/dist/Code.gs` is the code that lives inside the Google Sheet. It saves sign-ups and sends the texts.
@@ -34,14 +34,18 @@ Do this signed in to the Get Intentional Data account, in the Sheet named "App S
 ## The bills and their texts
 
 1. In the Sheet's menu, choose "Add bills to review".
-2. Read a bill on the Bills tab and its three texts on the BillTexts tab. Change any words you like.
+2. Read a bill on the Bills tab, then its five days on the BillTexts tab. Each row there holds one day's text and the full lesson that goes with it. Change any words you like.
 3. Click the bill's row and choose "Approve the bill on this row". It shows in the app within five minutes.
 4. Choose "Text me the message on this row" to see one on your own phone.
 5. When you are ready for real texts, set `texts_live` to `yes` on the Settings tab.
 
-Texts go out Mondays, Wednesdays and Fridays from 10am. Nothing you have not approved is ever sent. "Show what sends next" tells you what is lined up and what is waiting on you. To stop everything, set `texts_live` to `no`.
+Lessons go out Monday to Friday from 10am. No one ever gets more than 30 texts in a month. Nothing you have not approved is ever sent. "Show what sends next" tells you what is lined up and what is waiting on you. To stop everything, set `texts_live` to `no`.
+
+When a bill gets a public hearing, add a row on the Hearings tab, then choose "Approve the bill on this row". It shows in the app, and everyone following that bill's topics gets an alert.
 
 People stop their texts by replying STOP. Twilio handles that by itself. Other replies are not read yet.
+
+Before a bill's fifth text goes out, check that "where it stands" is still true. Bills move, and that text and lesson say what was true when they were written.
 
 Something went wrong: look in the Problems tab.
 

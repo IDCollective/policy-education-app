@@ -5,29 +5,126 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createFakes, loadBackend, tab, setCell } from './fakes.mjs';
 
-// Made-up bills, so the page can be tried here. None of these are real.
+// Made-up bills, so the page can be tried here. None of these are real, and neither are their words.
 export function sampleBills() {
   const rows = [
-    ['HB 9001', ['data-centers'], 1, 'Water reports from large data centers', 'Large data centers would tell the state how much water they use each year.', 'People who share a water supply with a large data center.'],
-    ['HB 9002', ['education'], 2, 'Telling families about AI in class', 'Schools would tell families which AI tools students use in class.', 'Students, parents and teachers in public schools.'],
-    ['SB 9003', ['data-centers'], 3, 'Who pays for new power lines', 'Large data centers would pay more of the cost of the power lines built for them.', 'Households and small businesses that pay an electric bill.'],
-    ['HB 9004', ['pricing'], 4, 'Rent set by computer programs', 'Landlords would say when a computer program helps set the rent.', 'People who rent their homes.'],
-    ['SB 9005', ['data-centers'], 5, 'Notice before a data center is built', 'Neighbors would hear about a large data center before building starts.', 'People who live near a planned site.'],
-    ['HB 9006', ['education', 'checking-ai'], 6, 'A person reviews AI grading', 'A teacher would check any grade that an AI tool suggests.', 'Students and teachers.'],
-    ['HB 9007', ['data-centers'], 7, 'Backup generator noise', 'Cities could set noise limits for data center generators.', 'People who live near a data center.']
+    {
+      id: 'HB 9001', topics: ['data-centers'], title: 'Water reports from large data centers',
+      summary: 'Large data centers would tell the state how much water they use each year.',
+      affects: 'People who share a water supply with a large data center.',
+      quote: 'A large data center shall report to the board the total volume of water used during the preceding calendar year.', section: 'Section 9001.051',
+      plain: 'Once a year, a big data center has to tell the state how much water it used the year before.',
+      asks: ['Who checks that the numbers are right?', 'Will neighbors be able to read the reports?', 'What happens if a company does not send one?']
+    },
+    {
+      id: 'HB 9002', topics: ['education'], title: 'Telling families about AI in class',
+      summary: 'Schools would tell families which AI tools students use in class.',
+      affects: 'Students, parents and teachers in public schools.',
+      quote: 'Each school district shall provide to parents a list of artificial intelligence tools used for instruction.', section: 'Section 9002.002',
+      plain: 'Your school district has to give parents a list of the AI tools used to teach.',
+      asks: ['How often is the list updated?', 'Who tests a tool before students use it?', 'Can a family say no?']
+    },
+    {
+      id: 'SB 9003', topics: ['data-centers'], title: 'Who pays for new power lines',
+      summary: 'Large data centers would pay more of the cost of the power lines built for them.',
+      affects: 'Households and small businesses that pay an electric bill.',
+      quote: 'The commission shall require a large load customer to pay the cost of facilities built primarily to serve that customer.', section: 'Section 9003.101',
+      plain: 'If a power line is built mostly for one very big customer, that customer pays for it.',
+      asks: ['What counts as mostly for one customer?', 'Will household bills change?', 'Who decides the cost?']
+    },
+    {
+      id: 'HB 9004', topics: ['pricing'], title: 'Rent set by computer programs',
+      summary: 'Landlords would say when a computer program helps set the rent.',
+      affects: 'People who rent their homes.',
+      quote: 'A landlord who uses an algorithm to set rent shall disclose that use to a tenant before the lease is signed.', section: 'Section 9004.003',
+      plain: 'If a program helps pick your rent, the landlord tells you before you sign.',
+      asks: ['Can a renter ask how the program works?', 'Does it cover renewals?', 'Where can a renter report a problem?']
+    },
+    {
+      id: 'SB 9005', topics: ['data-centers'], title: 'Notice before a data center is built',
+      summary: 'Neighbors would hear about a large data center before building starts.',
+      affects: 'People who live near a planned site.',
+      quote: 'Before construction begins, the developer shall give written notice to each residence within one mile of the site.', section: 'Section 9005.010',
+      plain: 'Before building starts, homes within a mile get a letter.',
+      asks: ['Is a mile far enough?', 'How early must the letter come?', 'Can neighbors speak at a meeting?']
+    },
+    {
+      id: 'HB 9006', topics: ['education', 'checking-ai'], title: 'A person reviews AI grading',
+      summary: 'A teacher would check any grade that an AI tool suggests.',
+      affects: 'Students and teachers.',
+      quote: 'A grade suggested by an artificial intelligence system may not be final until a teacher reviews it.', section: 'Section 9006.004',
+      plain: 'A grade from an AI tool does not count until a teacher has looked at it.',
+      asks: ['How closely must the teacher look?', 'Can a student ask for a second look?', 'Is anyone testing the tool for mistakes?']
+    },
+    {
+      id: 'HB 9007', topics: ['data-centers'], title: 'Backup generator noise',
+      summary: 'Cities could set noise limits for data center generators.',
+      affects: 'People who live near a data center.',
+      quote: 'A municipality may adopt limits on the noise produced by backup power generators at a data center.', section: 'Section 9007.001',
+      plain: 'A city may limit how loud the backup engines at a data center can be.',
+      asks: ['Who measures the noise?', 'What about homes outside city limits?', 'When may the engines be tested?']
+    }
   ];
-  return rows.map(([id, topics, priority, title, summary, affects], i) => {
-    const [kind, number] = id.split(' ');
-    const url = `https://capitol.texas.gov/BillLookup/Text.aspx?LegSess=90R&Bill=${kind}${number}`;
-    const author = `Rep. Example, House District 000`;
-    const text = (body) => ({ body: `Intentional Data Collective: ${body} ${url}`, source_url: url, source_excerpt: 'Made-up excerpt for local testing.' });
+  return rows.map((b, i) => {
+    const [kind, number] = b.id.split(' ');
+    const url = `https://capitol.texas.gov/tlodocs/90R/billtext/html/${kind}${String(number).padStart(5, '0')}I.htm`;
+    const history = `https://capitol.texas.gov/BillLookup/History.aspx?LegSess=90R&Bill=${kind}${number}`;
+    const house = kind === 'HB';
+    const author = house ? 'Rep. Example, House District 000' : 'Sen. Example, Senate District 00';
+    const member = house ? 'https://house.texas.gov/members/example' : 'https://senate.texas.gov/member.php?d=0';
+    const status = i % 2 ? 'Waiting for a committee hearing.' : 'Filed.';
+    const day = (n, text, headline, paragraphs, extra = {}) => ({
+      body: `Intentional Data Collective: ${b.id}, day ${n} of 5. ${text} The bill: ${url}`,
+      source_url: url, source_excerpt: 'Made-up excerpt for local testing.',
+      lesson_headline: headline, lesson_body: paragraphs.join('\n\n'), ...extra
+    });
     return {
-      bill_id: id, topics, priority, title_plain: title, summary_plain: summary, who_it_affects_plain: affects,
-      author_plain: author, status_plain: i % 2 ? 'Waiting for a committee hearing.' : 'Filed.',
-      bill_url: url, history_url: url.replace('Text.aspx', 'History.aspx'), text_version: '1',
-      texts: { bill_plain: text(`${id}. ${summary}`), who_it_affects: text(`${id} matters to this group: ${affects}`), who_wrote: text(`${id} was written by ${author}.`) }
+      bill_id: b.id, topics: b.topics, priority: i + 1, title_plain: b.title, summary_plain: b.summary, who_it_affects_plain: b.affects,
+      author_plain: author, status_plain: status, bill_url: url, history_url: history, text_version: '1',
+      texts: {
+        bill_plain: day(1, `What it would do: ${b.summary} In the bill's words: ${b.plain} ${house ? 'HB means House Bill, so it starts in the Texas House.' : 'SB means Senate Bill, so it starts in the Texas Senate.'} Nothing changes unless it becomes law.`, 'What it would do', [
+          b.summary,
+          'Nothing changes yet. A bill has to pass the House and the Senate and be signed before it becomes law.',
+          'Here is one line from the bill, and what it means.'
+        ], { bill_words: b.quote, bill_words_where: b.section, plain_words: b.plain }),
+        who_it_affects: day(2, `Who it affects: ${b.affects} Think about your own week. Where might this show up, at home, at work or at school?`, 'Who it affects', [
+          b.affects,
+          'Think about your own week. Where might this show up?',
+          '- At home\n- At work or school\n- On a bill you pay or a form you sign'
+        ]),
+        who_wrote: { ...day(3, `Who is behind it: ${author} filed this bill. Their official page lists their committees and how to reach their office. Filing is the first step.`, "Who's behind it", [
+          `${author} filed this bill. Their official page says which committees they sit on and how to reach their office.`,
+          'Filing a bill is the first step. Other lawmakers can sign on as it moves.',
+          'If you live in their district, their office wants to hear from you.'
+        ]), source_url: member },
+        what_to_ask: day(4, `Questions to ask: ${b.asks.join(' ')} You can ask these whether you like the bill or not.`, 'Questions to ask', [
+          "Good questions start with what the bill's own words cover, and what they leave out.",
+          b.asks.map((q) => `- ${q}`).join('\n'),
+          'You do not have to be for or against a bill to ask a fair question about it.'
+        ]),
+        speak_up: day(5, `Where it stands: ${status} You can call or write the author or your own lawmakers, or come to a hearing when one is set. A few honest sentences are enough.`, 'Where it stands, and how to speak up', [
+          `Right now: ${status}`,
+          '- Call or write the author\n- Call or write your own representative and senator\n- Come to a hearing when one is set',
+          'A few honest sentences about how this touches your life are enough.'
+        ])
+      }
     };
   });
+}
+
+// Two made-up hearings a few weeks ahead: one in the House with two bills, one in the Senate.
+export function sampleHearings(now = Date.now()) {
+  const day = (ahead) => new Date(now + ahead * 86400000).toISOString().slice(0, 10);
+  const row = (bill_id, chamber, committee, ahead, time, place) => ({
+    bill_id, chamber, committee, date: day(ahead), time, place, testimony: 'public',
+    notice_url: 'https://capitol.texas.gov/tlodocs/90R/schedules/html/example.htm',
+    comment_url: chamber === 'House' ? 'https://comments.house.texas.gov/home?c=c000' : '', approval: 'approved'
+  });
+  return [
+    row('HB 9001', 'House', 'Example Committee on Technology', 21, '08:00', 'JHR 120'),
+    row('HB 9002', 'House', 'Example Committee on Technology', 21, '08:00', 'JHR 120'),
+    row('SB 9003', 'Senate', 'Example Committee on Business', 24, '09:00', 'E1.012')
+  ];
 }
 
 // The last one is left unapproved on purpose.
@@ -41,6 +138,7 @@ export function loadSampleBills(fakes, app) {
       rows.forEach((r, i) => { if (r.bill_id === bill_id) sheet.getRange(i + 2, col).setValue('approved'); });
     }
   }
+  app.appendRows_(app.readTable_(fakes.ss, 'Hearings', []), sampleHearings(fakes.clock.now()));
 }
 
 const SITE = fileURLToPath(new URL('../site/', import.meta.url));

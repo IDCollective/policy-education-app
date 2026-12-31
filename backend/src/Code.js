@@ -67,31 +67,88 @@ function listVisits_() {
 function listBills_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var settings = readSettings_(ss);
+  var data = publicData_(ss);
+  var now = austinMinute_();
   return {
     ok: true,
     textsLive: settings.textsLive,
     requireEmail: settings.requireEmail,
     visitsOpen: settings.visitsOpen,
-    bills: publicBills_(ss)
+    bills: data.bills,
+    // Checked here, not when cached, so a hearing drops off as it starts.
+    hearings: data.hearings.filter(function (h) { return h.date + ' ' + h.time > now; })
   };
 }
 
-// Only the bill list is cached, so a settings change shows at once. A cache failure just means reading the Sheet.
-function publicBills_(ss) {
-  try {
-    var hit = CacheService.getScriptCache().get('bills');
-    if (hit) return JSON.parse(hit);
-  } catch (ignored) {}
-  var bills = readBills_(ss).list.filter(function (b) {
+// Only the bills and hearings are cached, so a settings change shows at once. A cache failure just means reading the Sheet.
+function publicData_(ss) {
+  var hit = readCache_();
+  if (hit) return hit;
+  var texts = readTexts_(ss).map;
+  var listed = readBills_(ss).list.filter(function (b) {
     return b.approved && goodTopics_(b.topics) && isCapitolUrl(b.url);
-  }).sort(byPriority).map(function (b) {
+  }).sort(byPriority);
+  var bills = listed.map(function (b) {
     return {
       id: billIdText(b.id), topics: b.topics, priority: b.priority, title: b.title, summary: b.summary, affects: b.affects,
-      author: b.author, status: b.status, url: b.url, historyUrl: isCapitolUrl(b.historyUrl) ? b.historyUrl : ''
+      author: b.author, status: b.status, url: b.url, historyUrl: isCapitolUrl(b.historyUrl) ? b.historyUrl : '',
+      lessons: publicLessons_(b, texts)
     };
   });
-  try { CacheService.getScriptCache().put('bills', JSON.stringify(bills), BILLS_CACHE_SECONDS); } catch (ignored) {}
-  return bills;
+  var hearings = [];
+  groupHearings_(readHearings_(ss), listed).forEach(function (g) {
+    if (!g.bills.length) return;
+    hearings.push({
+      billIds: g.bills.map(function (b) { return billIdText(b.id); }), chamber: g.chamber, committee: g.committee, date: g.date,
+      time: g.time, place: g.place, invited: g.invited, noticeUrl: g.noticeUrl, commentUrl: g.commentUrl
+    });
+  });
+  var data = { bills: bills, hearings: hearings };
+  writeCache_(data);
+  return data;
+}
+
+function publicLessons_(bill, texts) {
+  var lessons = [];
+  TEXT_KINDS.forEach(function (kind) {
+    var t = texts[bill.key + '|' + kind];
+    if (!t || !t.approved || t.count > 1 || lessonProblem(t) || !isSourceUrl(t.sourceUrl, kind)) return;
+    lessons.push({ kind: kind, headline: t.headline, body: t.lesson, quote: t.words, where: t.wordsWhere, plain: t.plain, source: t.sourceUrl });
+  });
+  return lessons;
+}
+
+// The answer can be bigger than one cache entry, so it is kept in pieces.
+function writeCache_(data) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var text = JSON.stringify(data).replace(/[\u007f-\uffff]/g, function (c) {
+      return '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4);
+    });
+    // A new stamp each time, so pieces of two copies are never mixed.
+    var stamp = Utilities.getUuid(), count = 0;
+    for (var at = 0; at < text.length; at += CACHE_PIECE) {
+      cache.put('bills:' + stamp + ':' + count++, text.slice(at, at + CACHE_PIECE), BILLS_CACHE_SECONDS);
+    }
+    cache.put('bills', stamp + ' ' + count, BILLS_CACHE_SECONDS);
+  } catch (ignored) {}
+}
+
+function readCache_() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var head = cache.get('bills');
+    if (!head) return null;
+    var parts = head.split(' '), text = '';
+    for (var i = 0; i < Number(parts[1]); i++) {
+      var piece = cache.get('bills:' + parts[0] + ':' + i);
+      if (!piece) return null;
+      text += piece;
+    }
+    return JSON.parse(text);
+  } catch (ignored) {
+    return null;
+  }
 }
 
 function goodTopics_(topics) {
@@ -240,7 +297,8 @@ function saveSignup_(ss, settings, input, isTest) {
 
   // The test number is made up, so the menu test never texts it.
   var texted = false;
-  if (settings.textsLive && !isTest && (mayBeBack || (mayText && (visitsOpen || !welcomedRecently_(ss, input.phone))))) {
+  if (settings.textsLive && !isTest && (mayBeBack || (mayText && (visitsOpen || !welcomedRecently_(ss, input.phone)))) &&
+      underMonthLimit_(ss, input.phone, personId)) {
     var body = visitsOpen ? welcomeText(input.firstName, held, answer.invites) : welcomeBillsText(input.firstName, topics, settings.siteUrl);
     var status = sendText_(ss, input.phone, body, personId).status;
     texted = true;
@@ -279,6 +337,27 @@ function welcomedRecently_(ss, phone) {
   } catch (err) {
     addProblem_('textlog', '', err);
     return true;
+  }
+}
+
+// The hello counts toward the month too. If the count cannot be read, no text goes.
+function underMonthLimit_(ss, phone, personId) {
+  try {
+    var month = austinNow_().date.slice(0, 7);
+    var ids = idsForPhone_(readTable_(ss, 'Consent', ['person_id', 'phone_e164']), phone);
+    ids[personId] = true;
+    var people = readTable_(ss, 'People', ['person_id', 'phone_e164']);
+    people.rows.forEach(function (r) {
+      if (samePhone_(people.get(r, 'phone_e164'), phone)) ids[cellText_(people, r, 'person_id')] = true;
+    });
+    var history = readHistory_(readTable_(ss, 'Sends', ['person_id', 'bill_id', 'kind', 'status', 'at']));
+    var mine = [];
+    Object.keys(ids).forEach(function (id) { mine = mine.concat(history[id] || []); });
+    var log = readTable_(ss, 'TextLog', ['phone_e164', 'body', 'status', 'at']);
+    return sentInMonth_(mine, log, phone, month) < MONTH_LIMIT;
+  } catch (err) {
+    addProblem_('text limit', personId, err);
+    return false;
   }
 }
 
@@ -441,10 +520,15 @@ function readBills_(ss) {
 
 // Texts by bill and kind.
 function readTexts_(ss) {
-  var t = readTable_(ss, 'BillTexts', ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'approval']);
+  var t = readTable_(ss, 'BillTexts', ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body', 'approval']);
+  // A lesson can start with a list dash, which is stored behind an apostrophe.
+  function words(r, key) {
+    return cellText_(t, r, key).replace(/^'(?=[=+\-@])/, '').replace(/\r\n?/g, '\n');
+  }
   var map = Object.create(null);
   t.rows.forEach(function (r) {
-    var key = billKey(t.get(r, 'bill_id')) + '|' + cellText_(t, r, 'kind').toLowerCase();
+    var kind = cellText_(t, r, 'kind').toLowerCase();
+    var key = billKey(t.get(r, 'bill_id')) + '|' + kind;
     if (map[key]) {
       map[key].count++;
       map[key].approved = map[key].approved && isApproved_(t, r);
@@ -452,6 +536,8 @@ function readTexts_(ss) {
       return;
     }
     map[key] = {
+      kind: kind, headline: words(r, 'lesson_headline'), lesson: words(r, 'lesson_body'), words: words(r, 'bill_words'),
+      wordsWhere: words(r, 'bill_words_where'), plain: words(r, 'plain_words'),
       body: cellText_(t, r, 'body'), sourceUrl: cellText_(t, r, 'source_url'), sourceExcerpt: cellText_(t, r, 'source_excerpt'),
       approved: isApproved_(t, r), count: 1, rows: [r]
     };
@@ -466,29 +552,121 @@ function austinNow_() {
   return { date: parts[0], hour: Number(parts[1]) };
 }
 
+function austinMinute_() {
+  return Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd HH:mm');
+}
+
 function sendWindowOpen_() {
   var now = austinNow_();
   return inSendWindow(now.date, now.hour);
 }
 
-// Reads the tabs fresh and works out, for each phone number, what it would get on "date".
+// ---------- hearings ----------
+
+function readHearings_(ss) {
+  var t = readTable_(ss, 'Hearings', ['bill_id', 'chamber', 'committee', 'date', 'time', 'testimony', 'notice_url', 'approval']);
+  var tz = ss.getSpreadsheetTimeZone();
+  var time = timeReader_(t, tz);
+  return t.rows.map(function (r) {
+    var chamber = cellText_(t, r, 'chamber').toLowerCase();
+    var h = {
+      row: r, table: t, key: billKey(t.get(r, 'bill_id')),
+      chamber: chamber === 'house' ? 'House' : chamber === 'senate' ? 'Senate' : chamber,
+      committee: cellText_(t, r, 'committee'), date: parseDateText(dateText_(t.get(r, 'date'), tz)), time: time(r, 'time'),
+      place: cellText_(t, r, 'place'), testimony: cellText_(t, r, 'testimony').toLowerCase(),
+      noticeUrl: cellText_(t, r, 'notice_url'), commentUrl: cellText_(t, r, 'comment_url')
+    };
+    h.problem = hearingProblem(h);
+    h.approved = isApproved_(t, r);
+    return h;
+  }).filter(function (h) { return h.key; });
+}
+
+// Rows of one hearing together, soonest first. "bills" are the ones that may be shown and named, from "bills" given.
+function groupHearings_(rows, bills) {
+  var byKey = Object.create(null);
+  bills.forEach(function (b) { byKey[b.key] = b; });
+  var groups = Object.create(null), list = [];
+  rows.forEach(function (h) {
+    if (!h.committee || !h.date || !h.time) return;
+    var key = hearingKey(h);
+    var g = groups[key];
+    if (!g) {
+      g = groups[key] = { key: key, chamber: h.chamber, committee: h.committee, date: h.date, time: h.time, everyKey: [], bills: [], invited: false, place: '', noticeUrl: '', commentUrl: '' };
+      list.push(g);
+    }
+    g.everyKey.push(h.key);
+    var bill = byKey[h.key];
+    if (!h.approved || h.problem || !bill || g.bills.indexOf(bill) !== -1) return;
+    g.bills.push(bill);
+    g.invited = g.invited || h.testimony === 'invited';
+    g.place = g.place || h.place;
+    g.noticeUrl = g.noticeUrl || h.noticeUrl;
+    g.commentUrl = g.commentUrl || h.commentUrl;
+  });
+  list.forEach(function (g) { g.bills.sort(byPriority); });
+  return list.sort(function (a, b) { return a.date + a.time + a.key < b.date + b.time + b.key ? -1 : 1; });
+}
+
+// ---------- sending ----------
+
+function readHistory_(sends) {
+  var history = Object.create(null);
+  sends.rows.forEach(function (r) {
+    var id = cellText_(sends, r, 'person_id');
+    var at = sends.get(r, 'at');
+    (history[id] = history[id] || []).push({
+      key: billKey(sends.get(r, 'bill_id')), kind: cellText_(sends, r, 'kind').toLowerCase(),
+      // "stopped" means Twilio refused it, so they never got it.
+      had: cellText_(sends, r, 'status').toLowerCase() !== 'stopped',
+      date: dateText_(at, TIME_ZONE), stamp: isDate_(at) ? at.getTime() : String(at)
+    });
+  });
+  return history;
+}
+
+function idsForPhone_(consent, phone) {
+  var ids = Object.create(null);
+  consent.rows.forEach(function (r) {
+    if (samePhone_(consent.get(r, 'phone_e164'), phone)) ids[cellText_(consent, r, 'person_id')] = true;
+  });
+  return ids;
+}
+
+// Everything a number was sent in an Austin calendar month. A row with no readable date counts, to stay on the safe side.
+function sentInMonth_(history, log, phone, month) {
+  var count = 0, alerts = Object.create(null);
+  history.forEach(function (s) {
+    if (!s.had || (/^\d{4}-/.test(s.date) && s.date.slice(0, 7) !== month)) return;
+    // One alert leaves a row for each bill it names, all with the same time.
+    if (s.kind.indexOf('hearing ') === 0) alerts[s.kind + '@' + s.stamp] = true;
+    else count++;
+  });
+  log.rows.forEach(function (r) {
+    var body = String(log.get(r, 'body'));
+    var status = String(log.get(r, 'status'));
+    // A network error may still have gone out. An answer from Twilio with an error did not.
+    if (body.indexOf('Hi ') !== 0 || body.indexOf("it's " + ORG_NAME) === -1) return;
+    if (status.indexOf('error') === 0 && status !== 'error network') return;
+    if (!samePhone_(log.get(r, 'phone_e164'), phone)) return;
+    if (dateText_(log.get(r, 'at'), TIME_ZONE).slice(0, 7) === month) count++;
+  });
+  return count + Object.keys(alerts).length;
+}
+
+// Reads the tabs fresh and works out what each phone number has had and may still get, as of "date".
 // Everything is matched by id and number, never by row, so sorting a tab changes nothing.
 function planSends_(ss, date, onlyPhone) {
   var people = readTable_(ss, 'People', ['person_id', 'phone_e164', 'status', 'topics', 'source']);
   var bills = readBills_(ss).list;
   var texts = readTexts_(ss).map;
   var sends = readTable_(ss, 'Sends', ['person_id', 'bill_id', 'kind', 'status', 'at']);
-
-  var history = Object.create(null);
-  sends.rows.forEach(function (r) {
-    var id = cellText_(sends, r, 'person_id');
-    (history[id] = history[id] || []).push({
-      key: billKey(sends.get(r, 'bill_id')), kind: cellText_(sends, r, 'kind').toLowerCase(),
-      // "stopped" means Twilio refused it, so they never got it.
-      had: cellText_(sends, r, 'status').toLowerCase() !== 'stopped',
-      date: dateText_(sends.get(r, 'at'), TIME_ZONE)
-    });
-  });
+  var consent = readTable_(ss, 'Consent', ['person_id', 'phone_e164']);
+  var log = readTable_(ss, 'TextLog', ['phone_e164', 'body', 'status', 'at']);
+  var history = readHistory_(sends);
+  var hearings = groupHearings_(readHearings_(ss), bills.filter(function (b) { return b.approved; }));
+  var siteUrl = readSettings_(ss).siteUrl;
+  var now = austinMinute_();
 
   var blockedIds = Object.create(null), byPhone = Object.create(null), phones = [];
   people.rows.forEach(function (r) {
@@ -507,20 +685,41 @@ function planSends_(ss, date, onlyPhone) {
     var rows = byPhone[phone];
     // Any doubt about a number means no text: not active anywhere, a test row, or no id to record against.
     if (!rows.every(function (x) { return x.active && !x.test && x.id && !blockedIds[x.id]; })) return;
-    var had = Object.create(null), sentThatDay = false;
-    rows.forEach(function (x) {
-      (history[x.id] || []).forEach(function (s) {
-        if (s.date === date) sentThatDay = true;
-        if (s.had) (had[s.key] = had[s.key] || Object.create(null))[s.kind] = true;
-      });
+    // Earlier ids of this number count too, in case a People row was deleted.
+    var ids = idsForPhone_(consent, phone);
+    rows.forEach(function (x) { ids[x.id] = true; });
+    var mine = [];
+    Object.keys(ids).forEach(function (id) { mine = mine.concat(history[id] || []); });
+
+    var had = Object.create(null), lessonThatDay = false;
+    mine.forEach(function (s) {
+      if (s.date === date && s.kind.indexOf('hearing ') !== 0) lessonThatDay = true;
+      if (s.had) (had[s.key] = had[s.key] || Object.create(null))[s.kind] = true;
     });
-    if (sentThatDay) return;
     var first = rows[0].row;
     var topics = splitList(people.get(first, 'topics')).map(function (t) { return t.toLowerCase(); });
+    var alerts = [];
+    hearings.forEach(function (g) {
+      if (g.date + ' ' + g.time <= now) return;
+      var named = g.bills.filter(function (b) { return b.topics.some(function (t) { return topics.indexOf(t) !== -1; }); });
+      var kind = hearingKind(g);
+      // One text a hearing, even if another bill is added to it later.
+      if (!named.length || g.everyKey.some(function (k) { return had[k] && had[k][kind]; })) return;
+      var ids = named.map(function (b) { return billIdText(b.id); });
+      var body = hearingAlertText(g, ids, siteUrl);
+      alerts.push({
+        hearing: g.key, kind: kind, billIds: ids, keys: named.map(function (b) { return b.key; }), body: body,
+        label: shortDate(g.date) + ' ' + clockTime(g.time) + ', ' + g.chamber + ' ' + g.committee,
+        problem: body.length >= TEXT_LIMIT ? 'the alert is ' + body.length + ' characters. Shorten the place' : ''
+      });
+    });
     plan.push({
       phone: phone, personId: rows[0].id,
       name: cellText_(people, first, 'first_name') + ' ' + cellText_(people, first, 'last_initial'),
-      choice: chooseText(topics, bills, texts, had)
+      full: sentInMonth_(mine, log, phone, date.slice(0, 7)) >= MONTH_LIMIT,
+      lessonDone: lessonThatDay,
+      choice: lessonThatDay ? null : chooseText(topics, bills, texts, had),
+      alerts: alerts
     });
   });
   return { entries: plan, sends: sends };
@@ -537,7 +736,9 @@ function hourlyTick() {
 
 function sendDueTexts_() {
   var started = Date.now();
-  if (!sendWindowOpen_()) return;
+  var now = austinNow_();
+  var lessons = inSendWindow(now.date, now.hour);
+  if (!lessons && !inAlertWindow(now.hour)) return;
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!readSettings_(ss).textsLive) return;
   // Without this, everyone's text would be marked failed and lost.
@@ -546,22 +747,26 @@ function sendDueTexts_() {
     return;
   }
 
-  var entries = planSends_(ss, austinNow_().date).entries;
-  var broken = entries.filter(function (e) { return e.choice && e.choice.wait === 'rule'; });
-  if (broken.length) {
-    withLock_(function () {
-      broken.forEach(function (e) {
-        reportOnce_('bill text', e.choice.billId + ' ' + e.choice.kind + ' does not send: ' + e.choice.problem + '.');
-      });
+  var entries = planSends_(ss, now.date).entries;
+  reportBroken_(ss, entries, lessons);
+
+  // Alerts first: a hearing cannot wait, and a lesson can.
+  var jobs = [];
+  entries.forEach(function (e) {
+    if (e.full) return;
+    e.alerts.forEach(function (a) { if (!a.problem) jobs.push({ phone: e.phone, hearing: a.hearing }); });
+  });
+  if (lessons) {
+    entries.forEach(function (e) {
+      if (!e.full && e.choice && !e.choice.wait) jobs.push({ phone: e.phone });
     });
   }
 
-  var due = entries.filter(function (e) { return e.choice && !e.choice.wait; });
   var failures = 0;
-  for (var i = 0; i < due.length; i++) {
+  for (var i = 0; i < jobs.length; i++) {
     if (Date.now() - started >= SEND_BUDGET_MS) break;
-    var claim = withLock_(function () { return claimSend_(ss, due[i].phone); });
-    // A busy Sheet or a closed window: the next hour carries on.
+    var claim = withLock_(function () { return claimSend_(ss, jobs[i]); });
+    // A busy Sheet or texts turned off: the next hour carries on.
     if (claim && (claim.ok === false || claim.stop)) break;
     if (!claim) continue;
     // Sent without the lock, so sign-ups still get through.
@@ -574,28 +779,61 @@ function sendDueTexts_() {
   }
 }
 
-// Call with the lock held. Writes the "sending" row before anything goes out, so a crash can never cause a second copy.
-function claimSend_(ss, phone) {
-  if (!sendWindowOpen_() || !readSettings_(ss).textsLive) return { stop: true };
-  var date = austinNow_().date;
-  var plan = planSends_(ss, date, phone);
+function reportBroken_(ss, entries, lessons) {
+  var texts = [], hearings = [];
+  entries.forEach(function (e) {
+    if (lessons && e.choice && e.choice.wait === 'rule') {
+      texts.push(e.choice.billId + ' ' + e.choice.kind + ' does not send: ' + e.choice.problem + '.');
+    }
+    e.alerts.forEach(function (a) { if (a.problem) hearings.push(a.label + ' does not send: ' + a.problem + '.'); });
+  });
+  readHearings_(ss).forEach(function (h) {
+    if (h.approved && h.problem) hearings.push('A hearing for ' + billIdText(h.key) + ' does not show or send: ' + h.problem + '.');
+  });
+  if (!texts.length && !hearings.length) return;
+  withLock_(function () {
+    texts.forEach(function (m) { reportOnce_('bill text', m); });
+    hearings.forEach(function (m) { reportOnce_('hearing', m); });
+  });
+}
+
+// Call with the lock held. Writes the "sending" rows before anything goes out, so a crash can never cause a second copy.
+function claimSend_(ss, job) {
+  if (!readSettings_(ss).textsLive) return { stop: true };
+  var now = austinNow_();
+  if (job.hearing ? !inAlertWindow(now.hour) : !inSendWindow(now.date, now.hour)) return null;
+  var plan = planSends_(ss, now.date, job.phone);
   var entry = plan.entries[0];
-  if (!entry || !entry.choice || entry.choice.wait) return null;
-  appendRows_(plan.sends, [{ person_id: entry.personId, bill_id: entry.choice.billId, kind: entry.choice.kind, status: 'sending', at: new Date() }]);
+  if (!entry || entry.full) return null;
+  var what;
+  if (job.hearing) {
+    var alert = entry.alerts.filter(function (a) { return a.hearing === job.hearing && !a.problem; })[0];
+    if (!alert) return null;
+    what = { keys: alert.keys, billIds: alert.billIds, kind: alert.kind, body: alert.body };
+  } else {
+    var c = entry.choice;
+    if (!c || c.wait) return null;
+    what = { keys: [c.key], billIds: [c.billId], kind: c.kind, body: c.body };
+  }
+  var at = new Date();
+  appendRows_(plan.sends, what.billIds.map(function (id) {
+    return { person_id: entry.personId, bill_id: id, kind: what.kind, status: 'sending', at: at };
+  }));
   SpreadsheetApp.flush();
-  return { phone: entry.phone, personId: entry.personId, key: entry.choice.key, kind: entry.choice.kind, body: entry.choice.body };
+  return { phone: entry.phone, personId: entry.personId, keys: what.keys, kind: what.kind, body: what.body };
 }
 
 function finishSend_(ss, claim, result) {
   function record() {
     var status = result.status === STOPPED_STATUS ? 'stopped' : result.status.indexOf('error') === 0 ? 'failed' : 'sent';
-    // The row is found again, since the tab may have been sorted meanwhile.
+    // The rows are found again, since the tab may have been sorted meanwhile.
     var sends = readTable_(ss, 'Sends', ['person_id', 'bill_id', 'kind', 'status']);
-    var mine = sends.rows.filter(function (r) {
-      return cellText_(sends, r, 'person_id') === claim.personId && billKey(sends.get(r, 'bill_id')) === claim.key &&
-        cellText_(sends, r, 'kind') === claim.kind && cellText_(sends, r, 'status') === 'sending';
+    sends.rows.forEach(function (r) {
+      if (cellText_(sends, r, 'person_id') === claim.personId && claim.keys.indexOf(billKey(sends.get(r, 'bill_id'))) !== -1 &&
+          cellText_(sends, r, 'kind') === claim.kind && cellText_(sends, r, 'status') === 'sending') {
+        writeCells_(sends, r.row, [{ status: status }]);
+      }
     });
-    if (mine.length) writeCells_(sends, mine[mine.length - 1].row, [{ status: status }]);
     if (status === 'stopped') optOut_(ss, claim.phone, claim.personId);
     recordText_(ss, claim.phone, claim.body, claim.personId, result);
     return true;
@@ -698,11 +936,10 @@ function dateText_(v, tz) {
   return parseDateText(s) || s;
 }
 
-function readVisits_(ss) {
-  var t = readTable_(ss, 'Visits', ['visit_id', 'date', 'type', 'start_time', 'end_time', 'seat_limit', 'status']);
-  var tz = ss.getSpreadsheetTimeZone();
+// Reads a time cell in whatever shape the Sheet holds it.
+function timeReader_(t, tz) {
   var shown = null;
-  function timeText(r, key) {
+  return function (r, key) {
     var v = t.get(r, key);
     if (isDate_(v)) {
       // Time-only cells are dated 1899, where zone math drifts by minutes. The shown text is exact.
@@ -714,7 +951,13 @@ function readVisits_(ss) {
       return parseTimeText(Math.floor(minutes / 60) + ':' + ('0' + minutes % 60).slice(-2));
     }
     return parseTimeText(v);
-  }
+  };
+}
+
+function readVisits_(ss) {
+  var t = readTable_(ss, 'Visits', ['visit_id', 'date', 'type', 'start_time', 'end_time', 'seat_limit', 'status']);
+  var tz = ss.getSpreadsheetTimeZone();
+  var timeText = timeReader_(t, tz);
   return t.rows.map(function (r) {
     var date = parseDateText(dateText_(t.get(r, 'date'), tz));
     var limitText = String(t.get(r, 'seat_limit')).trim();
@@ -894,14 +1137,14 @@ function setupTab_(ss, tab) {
     // Turning a date cell into plain text would leave a bare number, so rewrite those as words first.
     var last = sheet.getLastRow() - 1;
     var fixes = [];
-    if (last > 0 && ['visit_id', 'date', 'start_time', 'end_time'].indexOf(h) !== -1) {
+    if (last > 0 && ['visit_id', 'date', 'start_time', 'end_time', 'time'].indexOf(h) !== -1) {
       var block = sheet.getRange(2, i + 1, last, 1);
       var values = block.getValues();
       if (values.some(function (v) { return isDate_(v[0]); })) {
         var shown = block.getDisplayValues();
         values.forEach(function (v, n) {
           if (!isDate_(v[0])) return;
-          var isTime = h === 'start_time' || h === 'end_time';
+          var isTime = h === 'start_time' || h === 'end_time' || h === 'time';
           var text = isTime ? parseTimeText(shown[n][0]) || Utilities.formatDate(v[0], tz, 'HH:mm') : dateText_(v[0], tz);
           fixes.push({ row: n + 2, text: text });
         });
@@ -1008,7 +1251,10 @@ function putTexts_(ss, bill, replace) {
     var old = texts.map[billKey(bill.bill_id) + '|' + kind];
     if (old && !replace) return;
     var t = bill.texts[kind];
-    var words = { body: t.body, source_url: t.source_url, source_excerpt: t.source_excerpt };
+    var words = {
+      body: t.body, source_url: t.source_url, source_excerpt: t.source_excerpt, lesson_headline: t.lesson_headline,
+      lesson_body: t.lesson_body, bill_words: t.bill_words || '', bill_words_where: t.bill_words_where || '', plain_words: t.plain_words || ''
+    };
     if (!old) {
       words.bill_id = bill.bill_id;
       words.kind = kind;
@@ -1051,9 +1297,12 @@ function reviewBill_(ss, key) {
     'Bill: ' + bill.url, 'History: ' + bill.historyUrl];
   TEXT_KINDS.forEach(function (kind) {
     var t = texts.map[key + '|' + kind];
-    var problem = textProblem(t, bill.url);
-    if (problem) wrong.push('The ' + kind + ' text: ' + problem + '.');
-    if (t) lines.push('', 'Text, ' + kind + ':', t.body, 'Source: ' + t.sourceUrl, 'Excerpt: ' + t.sourceExcerpt);
+    var problem = textProblem(t, bill.url, bill.id) || lessonProblem(t);
+    if (problem) wrong.push('The ' + kind + ' day: ' + problem + '.');
+    if (!t) return;
+    lines.push('', '--- ' + kind + ' ---', 'Text: ' + t.body, 'Source: ' + t.sourceUrl, 'Excerpt: ' + t.sourceExcerpt,
+      'Lesson: ' + t.headline, t.lesson);
+    if (t.words) lines.push('The bill says (' + t.wordsWhere + '): ' + t.words, 'In plain words: ' + t.plain);
   });
   return { bill: bill, bills: bills, texts: texts, wrong: wrong, words: lines.join('\n') };
 }
@@ -1061,12 +1310,13 @@ function reviewBill_(ss, key) {
 function menuApproveBill() {
   var ui = SpreadsheetApp.getUi();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var here = activeRow_(ss, ['Bills', 'BillTexts']);
-  if (!here) return ui.alert('Click a bill on the Bills or BillTexts tab first.');
+  var here = activeRow_(ss, ['Bills', 'BillTexts', 'Hearings']);
+  if (!here) return ui.alert('Click a row on the Bills, BillTexts or Hearings tab first.');
+  if (SpreadsheetApp.getActiveRange().getSheet().getName() === 'Hearings') return approveHearing_(ss, here.row.row);
   var key = billKey(here.table.get(here.row, 'bill_id'));
   var shown = reviewBill_(ss, key);
   if (shown.wrong.length) return ui.alert('This bill cannot be approved yet:\n- ' + shown.wrong.join('\n- '));
-  var choice = ui.alert('Are you sure you want to approve this bill and its three texts?', shown.words, ui.ButtonSet.YES_NO);
+  var choice = ui.alert('Are you sure you want to approve this bill and its five texts and lessons?', shown.words, ui.ButtonSet.YES_NO);
   if (choice !== ui.Button.YES) return ui.alert('Nothing was approved.');
   var message = withLock_(function () {
     var current = reviewBill_(ss, key);
@@ -1080,6 +1330,35 @@ function menuApproveBill() {
     writeCells_(current.bills.table, current.bill.rows[0].row, [approval]);
     forgetBills_();
     return 'Approved ' + current.bill.id + '.';
+  });
+  ui.alert(typeof message === 'string' ? message : 'The Sheet is busy. Try again in a minute.');
+}
+
+function hearingWords_(h) {
+  return [billIdText(h.key), h.chamber + ' ' + h.committee, h.date + ' ' + h.time, 'Place: ' + h.place, 'Testimony: ' + h.testimony,
+    'Notice: ' + h.noticeUrl, 'Comments: ' + h.commentUrl].join('\n');
+}
+
+// Approves the one hearing row that was clicked.
+function approveHearing_(ss, rowNumber) {
+  var ui = SpreadsheetApp.getUi();
+  var h = readHearings_(ss).filter(function (x) { return x.row.row === rowNumber; })[0];
+  if (!h) return ui.alert('Click a hearing on the Hearings tab first.');
+  var bill = readBills_(ss).byKey[h.key];
+  if (h.problem) return ui.alert('This hearing cannot be approved yet: ' + h.problem + '.');
+  if (!bill) return ui.alert('This hearing cannot be approved yet: there is no row for this bill on the Bills tab.');
+  if (h.date + ' ' + h.time <= austinMinute_()) return ui.alert('This hearing has already started, so there is nothing to approve.');
+  var words = hearingWords_(h);
+  var note = bill.approved ? '' : '\n\nThe bill itself is not approved yet, so this will wait.';
+  var choice = ui.alert('Are you sure you want to approve this hearing?', words + note, ui.ButtonSet.YES_NO);
+  if (choice !== ui.Button.YES) return ui.alert('Nothing was approved.');
+  var message = withLock_(function () {
+    // Found again by its words, since the tab may have been sorted or edited.
+    var same = readHearings_(ss).filter(function (x) { return !x.problem && hearingWords_(x) === words; })[0];
+    if (!same) return 'The words changed while you were reading, so nothing was approved. Try again.';
+    writeCells_(same.table, same.row.row, [{ approval: 'approved', approved_at: new Date() }]);
+    forgetBills_();
+    return 'Approved the hearing for ' + billIdText(same.key) + '.';
   });
   ui.alert(typeof message === 'string' ? message : 'The Sheet is busy. Try again in a minute.');
 }
@@ -1113,9 +1392,11 @@ function menuShowNext() {
 function showNext_(ss) {
   var now = austinNow_();
   var date = nextSendDate(now.date, now.hour);
-  var sending = Object.create(null), waiting = Object.create(null), done = 0;
+  var sending = Object.create(null), waiting = Object.create(null), done = 0, full = 0;
   planSends_(ss, date).entries.forEach(function (e) {
     var c = e.choice;
+    if (e.lessonDone) return;
+    if (e.full) { full++; return; }
     if (!c) { done++; return; }
     var label = c.billId + ' ' + c.kind;
     if (!c.wait) sending[label] = (sending[label] || 0) + 1;
@@ -1136,7 +1417,34 @@ function showNext_(ss) {
   });
   if (!Object.keys(waiting).length) lines.push('- Nobody.');
   if (done) lines.push('', 'People with no new bill in their topics: ' + done);
-  return lines.join('\n');
+  if (full) lines.push('', 'People at the limit of ' + MONTH_LIMIT + ' texts this month: ' + full);
+  return lines.concat(showAlerts_(ss, now)).join('\n');
+}
+
+function showAlerts_(ss, now) {
+  var going = Object.create(null);
+  planSends_(ss, now.date).entries.forEach(function (e) {
+    e.alerts.forEach(function (a) {
+      if (e.full) return;
+      var label = a.label + ' (' + a.billIds.join(', ') + ')' + (a.problem ? ', needs a fix: ' + a.problem : '');
+      going[label] = (going[label] || 0) + 1;
+    });
+  });
+  var lines = ['', 'Hearing alerts waiting to go (any day, 10 AM to 8 PM):'];
+  Object.keys(going).sort().forEach(function (k) { lines.push('- ' + k + ': ' + going[k]); });
+  if (!Object.keys(going).length) lines.push('- None.');
+  var bills = readBills_(ss).byKey;
+  var minute = austinMinute_();
+  var waiting = [];
+  readHearings_(ss).forEach(function (h) {
+    if (h.date && h.time && h.date + ' ' + h.time <= minute) return;
+    var approval = cellText_(h.table, h.row, 'approval').toLowerCase();
+    if (approval === 'hold') return;
+    var why = h.problem ? h.problem : !h.approved ? 'the hearing is not approved' : !bills[h.key] || !bills[h.key].approved ? 'the bill is not approved' : '';
+    if (why) waiting.push('- ' + billIdText(h.key) + ' ' + h.date + ' ' + h.time + ': ' + why);
+  });
+  lines.push('', 'Hearings waiting on approval or a fix:');
+  return lines.concat(waiting.length ? waiting : ['- None.']);
 }
 
 function isTestRow_(table, r) {

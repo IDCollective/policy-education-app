@@ -34,7 +34,7 @@ button:disabled { cursor: default; }
 #step-support::before { background-image: url(img/wash-support.webp); }
 #step-topics::before { background-image: url(img/wash-topics.webp); }
 #step-bills::before { background: url(img/wash-dates.webp) top / 100% 844px no-repeat; }
-#step-bill::before { background: url(img/wash-speak.webp) top / 100% 844px no-repeat; }
+#step-bill::before, #step-hearings::before, #step-basics::before { background: url(img/wash-speak.webp) top / 100% 844px no-repeat; }
 #step-how::before { background-image: url(img/wash-how.webp); }
 #step-you::before { background-image: url(img/wash-you.webp); }
 #step-in::before { background-image: url(img/wash-in.webp); }
@@ -139,7 +139,7 @@ p.status:empty { padding: 0; }
 .in-line { font-size: 1.1875rem; line-height: 1.4; }
 .in-line:empty { display: none; }
 .in-brand { font-size: min(1.6875rem, 7.6vw); }
-#step-in .foot, #step-bills .foot, #step-bill .foot { gap: 6px; padding-bottom: 26px; }
+#step-in .foot, #step-bills .foot, #step-bill .foot, #step-hearings .foot, #step-basics .foot { gap: 6px; padding-bottom: 26px; }
 [role="status"].small:empty { display: none; }
 
 /* The bills */
@@ -157,6 +157,7 @@ p.status:empty { padding: 0; }
 .bill-name { flex: 1 1 9em; min-width: 0; text-decoration: underline; text-decoration-color: var(--leaf); text-decoration-thickness: 3px; text-underline-offset: 4px; }
 .bill-row:hover .bill-name { text-decoration-color: var(--orange); }
 .bill-no { flex: none; font-family: 'Courier Prime', 'Courier New', monospace; font-weight: 700; font-size: 1rem; color: var(--deep); }
+.bill-facts { flex: 1 0 100%; font-size: 1rem; }
 .none { padding: 14px 0; font-size: 1.0625rem; }
 .bill-top { padding: 14px 24px 0; }
 .back { padding-left: 0; }
@@ -166,6 +167,57 @@ p.status:empty { padding: 0; }
 .bill-body h2 { margin: 22px 0 4px; font-family: var(--hand); font-weight: 400; font-size: 1.5rem; line-height: 1.1; color: var(--deep); }
 .bill-body a { display: inline-block; min-height: 44px; padding: 10px 0; color: var(--deep); }
 a.cut { text-decoration: none; }
+a.link { display: flex; align-items: center; justify-content: center; }
+.back.link { justify-content: flex-start; width: fit-content; }
+.bill-body .lead { font-size: 1.25rem; }
+.bill-body > p + p, .bill-body > ul, .bill-body > ul + p, .bill-body > figure + p { margin-top: 14px; }
+.bill-body ul { margin-bottom: 0; padding-left: 22px; }
+.bill-body li { margin-top: 6px; }
+.bill-body li::marker { color: var(--orange); }
+.days { margin: 8px 0 0; padding: 0; list-style: none; border-top: 3px solid var(--deep); }
+.days li { margin: 0; border-bottom: 1px solid rgba(30,74,32,.3); }
+.days a { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 0; text-decoration: none; color: var(--ink); }
+.day-no { flex: none; width: 1.1em; font-family: var(--marker); font-weight: 700; font-size: 2.5rem; line-height: 1; color: var(--orange); }
+.day-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.day-label { font-size: 1rem; }
+.day-headline { font-size: 1.1875rem; line-height: 1.25; text-decoration: underline; text-decoration-color: var(--leaf); text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.days .check { flex: none; }
+.words { margin: 26px 0 0; }
+.bill-words { margin: 0; padding: 16px 18px; background: #FFFFFF; box-shadow: 3px 7px 0 rgba(0,0,0,.08); font-family: 'Courier Prime', 'Courier New', monospace; font-weight: 700; font-size: 1.0625rem; line-height: 1.45; }
+.plain-words { margin: 0 0 0 18px; padding: 16px 18px; background: var(--deep); color: var(--page); font-size: 1.1875rem; line-height: 1.4; }
+.words-label { margin-bottom: 6px; font-family: var(--hand); font-weight: 400; font-size: 1.3125rem; line-height: 1.1; color: var(--deep); }
+.plain-words .words-label { color: var(--leaf); }
+.words-where { margin-top: 8px; font-family: var(--body); font-weight: 400; font-size: 1rem; }
+.bill-body .source { margin-top: 20px; font-size: 1rem; }
+.hearing { margin-top: 18px; padding: 14px 0 6px 16px; border-left: 6px solid var(--orange); font-size: 1.0625rem; line-height: 1.4; }
+.hearing p + p { margin-top: 6px; }
+.hearing-when { font-family: var(--marker); font-weight: 700; font-size: 1.75rem; line-height: 1; color: var(--deep); }
+.hearing a { display: inline-block; min-height: 44px; margin-right: 18px; padding: 10px 0; color: var(--deep); }
+.hearings { padding: 8px 24px 0; font-size: 1.125rem; line-height: 1.42; }
+.hearings h2 { margin: 26px 0 6px; font-family: var(--marker); font-weight: 700; font-size: 1.875rem; line-height: 1; color: var(--deep); }
+.ways { margin: 0; }
+.ways dt { margin-top: 16px; font-family: var(--hand); font-size: 1.4375rem; line-height: 1.1; color: var(--deep); }
+.ways dd { margin: 4px 0 0; }
+.ways a { display: inline-block; min-height: 44px; padding: 10px 0; color: var(--deep); }
+.hearings .note { margin-top: 18px; }
+
+/* What the letters mean */
+.letters { margin: 4px 0 18px; border-top: 1px solid rgba(30,74,32,.3); border-bottom: 1px solid rgba(30,74,32,.3); font-size: 1.0625rem; }
+.letters summary { min-height: 44px; padding: 10px 0; font-family: var(--hand); font-size: 1.3125rem; line-height: 1.2; color: var(--deep); cursor: pointer; }
+.letters p { margin: 0 0 10px; }
+.versus { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: 0 20px; }
+.versus h2 { font-size: 1.625rem; }
+.versus > div { padding-top: 4px; border-top: 6px solid var(--green); }
+.versus > div + div { border-top-color: var(--orange); }
+.versus h2 { margin-top: 12px; }
+.path { margin: 12px 0 0; padding: 0; list-style: none; counter-reset: p; }
+.path li { position: relative; padding: 0 0 18px 44px; counter-increment: p; }
+.path li::before { content: counter(p); position: absolute; left: 0; top: -4px; font-family: var(--marker); font-weight: 700; font-size: 2.25rem; line-height: 1; color: var(--orange); }
+.path li:not(:last-child)::after { content: ''; position: absolute; left: 7px; top: 36px; bottom: 6px; width: 3px; background: var(--leaf); }
+.hearings ul { margin: 0; padding-left: 22px; }
+.hearings li + li { margin-top: 6px; }
+.path li + li { margin-top: 0; }
+.hearings p + p { margin-top: 12px; }
 
 /* How to put the app on a phone */
 dialog { width: min(382px, calc(100% - 32px)); max-height: calc(100% - 32px); margin: auto; padding: 24px 22px 20px; border: 0; background: #FFFFFF; color: var(--ink); box-shadow: 3px 7px 0 rgba(0,0,0,.2); overflow: auto; }
