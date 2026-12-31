@@ -39,7 +39,7 @@ var RATE_LIMIT = 60;
 var RATE_WINDOW_SECONDS = 600;
 var REQUEST_MEMORY_SECONDS = 600;
 var TEST_PHONE = '+15125550142';
-var DEFAULT_SITE_URL = 'https://aipolicy.intentionaldata.org';
+var DEFAULT_SITE_URL = 'https://aipolicy.intentionaldatacollective.org';
 
 // A bill goes out as five days of texts and lessons, in this order.
 var TEXT_KINDS = ['bill_plain', 'who_it_affects', 'who_wrote', 'what_to_ask', 'speak_up'];
@@ -57,6 +57,8 @@ var SEND_FROM_HOUR = 10;
 var SEND_UNTIL_HOUR = 14;
 // Apps Script stops a run at 6 minutes, so stop on our own terms first.
 var SEND_BUDGET_MS = 270000;
+// Reading notices comes out of the same time, so it stops early and leaves room to send.
+var READ_BUDGET_MS = 90000;
 var MAX_FAILURES_IN_A_ROW = 3;
 var WELCOME_GAP_DAYS = 31;
 var BILLS_CACHE_SECONDS = 300;
@@ -73,7 +75,7 @@ var TABS = [
   { name: 'Problems', headers: ['at', 'where', 'person_id', 'what_happened', 'fixed'] },
   { name: 'Bills', headers: ['bill_id', 'topic', 'priority', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url', 'history_url', 'text_version', 'approval', 'approved_at', 'note'] },
   { name: 'BillTexts', headers: ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body', 'bill_words', 'bill_words_where', 'plain_words', 'approval', 'approved_at', 'note'] },
-  { name: 'Hearings', headers: ['bill_id', 'chamber', 'committee', 'date', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'approval', 'approved_at', 'note'] },
+  { name: 'Hearings', headers: ['bill_id', 'chamber', 'committee', 'date', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'approval', 'approved_at', 'note', 'video', 'video_url', 'starts_later', 'state', 'added_by', 'missed'] },
   { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] }
 ];
 
@@ -83,7 +85,7 @@ var TEXT_COLUMNS = ['person_id', 'first_name', 'last_initial', 'phone_e164', 'em
   'start_time', 'end_time', 'meeting_point', 'default_bill_id', 'default_legislator_id', 'meeting_list', 'state',
   'calendar_invite_id', 'going_with', 'text_id', 'direction', 'body', 'twilio_sid', 'key', 'value', 'where', 'what_happened',
   'bill_id', 'topic', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url',
-  'history_url', 'text_version', 'approval', 'note', 'kind', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body',
+  'video', 'video_url', 'starts_later', 'added_by', 'history_url', 'text_version', 'approval', 'note', 'kind', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body',
   'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url'];
 
 var SETTINGS_DEFAULTS = [
@@ -407,8 +409,13 @@ function lessonStart(billId, kind) {
   return BODY_PREFIX + billIdText(billId) + ', day ' + (TEXT_KINDS.indexOf(kind) + 1) + ' of ' + TEXT_KINDS.length + '. ';
 }
 
+// Where the longer lesson for that day lives in the app.
+function lessonLink(siteUrl, billId, kind) {
+  return trimSite(siteUrl) + '/#bill/' + billIdText(billId).replace(' ', '-') + '/' + (TEXT_KINDS.indexOf(kind) + 1);
+}
+
 // Returns what is wrong with a lesson text, or '' when it may send.
-function textProblem(text, billUrl, billId) {
+function textProblem(text, billUrl, billId, siteUrl) {
   if (!text) return 'it has no row on BillTexts';
   if (text.count > 1) return 'it has more than one row on BillTexts';
   var start = lessonStart(billId, text.kind);
@@ -416,6 +423,8 @@ function textProblem(text, billUrl, billId) {
   if (text.body.length > LESSON_LIMIT) return 'it is ' + text.body.length + ' characters and must be ' + LESSON_LIMIT + ' or fewer';
   if (!GSM_TEXT.test(text.body)) return 'it has a character that texts cannot carry cheaply, such as a curly quote, a long dash or an emoji';
   if (!hasLink(text.body, billUrl)) return "it does not have the bill's own bill_url in it";
+  var lesson = lessonLink(siteUrl, billId, text.kind);
+  if (!hasLink(text.body, lesson)) return 'it does not have the link to its lesson, ' + lesson;
   if (!text.sourceUrl) return 'it has no source_url';
   if (!isSourceUrl(text.sourceUrl, text.kind)) return 'its source_url is not on a Texas Legislature site allowed for this day';
   if (!text.sourceExcerpt) return 'it has no source_excerpt';
@@ -425,7 +434,7 @@ function textProblem(text, billUrl, billId) {
 // The one place that decides what a person gets next.
 // bills: [{ key, id, topics, priority, url, approved, hold }]. texts: by key + '|' + kind. had: by key, then kind.
 // Returns null when there is nothing left. "wait" means the next text is known but may not send yet.
-function chooseText(topics, bills, texts, had) {
+function chooseText(topics, bills, texts, had, siteUrl) {
   var mine = bills.filter(function (b) {
     // A bill on hold is passed over, so no one waits behind it. They pick it back up if it is approved again.
     return !b.hold && b.topics.some(function (t) { return topics.indexOf(t) !== -1; });
@@ -441,7 +450,7 @@ function chooseText(topics, bills, texts, had) {
   var text = texts[bill.key + '|' + kind];
   var choice = { billId: bill.id, key: bill.key, kind: kind, body: text ? text.body : '', wait: '', problem: '' };
   if (!bill.approved || (text && !text.approved)) choice.wait = 'approval';
-  else if ((choice.problem = textProblem(text, bill.url, bill.id) || lessonProblem(text))) choice.wait = 'rule';
+  else if ((choice.problem = textProblem(text, bill.url, bill.id, siteUrl) || lessonProblem(text))) choice.wait = 'rule';
   return choice;
 }
 
@@ -475,6 +484,7 @@ function hearingProblem(h) {
   if (h.testimony !== 'public' && h.testimony !== 'invited') return 'testimony must be public or invited';
   if (!isCapitolUrl(h.noticeUrl)) return 'notice_url must be on capitol.texas.gov';
   if (h.commentUrl && !/^https:\/\/comments\.house\.texas\.gov\/\S*$/.test(h.commentUrl)) return 'comment_url must be on comments.house.texas.gov';
+  if (h.videoUrl && !/^https:\/\/(?:[\w-]+\.)*(?:zoom\.us|texas\.gov)\/\S+$/.test(h.videoUrl)) return 'video_url must be a zoom.us or texas.gov sign-up address';
   if (hasEmDash(h.committee) || hasEmDash(h.place)) return 'it has an em dash';
   return '';
 }
@@ -490,16 +500,26 @@ function hearingKind(h) {
 }
 
 function hearingAlertText(h, billIds, siteUrl) {
-  var how = h.chamber === 'House'
+  var how = h.video ? (h.chamber === 'House' ? 'You can comment from home, or sign up to speak by video.' : 'The public can sign up to speak by video.') : h.chamber === 'House'
     ? (h.invited ? 'Only invited speakers will talk, and you can still comment from home.' : 'You can comment from home or speak in person.')
     : (h.invited ? 'Only invited speakers will talk, and you can call or write before then.' : 'You can speak in person, or call and write before then.');
   var room = h.place ? ', ' + (/^room\b/i.test(h.place) ? '' : 'room ') + h.place : '';
   function build(subject) {
-    return BODY_PREFIX + subject + ' a Texas ' + h.chamber + ' hearing ' + shortDate(h.date) + ' at ' + clockTime(h.time) + room + '. ' +
+    return BODY_PREFIX + subject + ' a Texas ' + h.chamber + ' hearing ' + shortDate(h.date) + ' at ' + clockTime(h.time) + (h.later ? ' or later' : '') + room + '. ' +
       how + " Here's how: " + trimSite(siteUrl) + '/#hearings Reply STOP to opt out.';
   }
   var text = build(joinWords(billIds) + (billIds.length > 1 ? ' have' : ' has'));
   return text.length < TEXT_LIMIT || billIds.length < 2 ? text : build(billIds.length + ' bills you follow have');
+}
+
+// For people who were already told about a hearing that is no longer happening.
+function hearingOffText(h, billIds) {
+  function build(subject, one) {
+    return BODY_PREFIX + 'The Texas ' + h.chamber + ' hearing on ' + subject + ' set for ' + shortDate(h.date) + ' at ' + clockTime(h.time) +
+      ' is off the schedule. If ' + (one ? 'it gets' : 'they get') + " a new date, we'll text you. Reply STOP to opt out.";
+  }
+  var text = build(joinWords(billIds), billIds.length === 1);
+  return text.length < TEXT_LIMIT ? text : build(billIds.length + ' bills you follow', false);
 }
 
 // Compares versions like 2, 10, 2027-01-05 or 2027-01-05.2 by their numbers.
@@ -570,6 +590,7 @@ function checkBillSeed(list) {
       }
       if (!GSM_TEXT.test(t.body)) bad(kind + ' body has a character outside plain text messaging, such as a curly quote or emoji');
       if (isCapitolUrl(bill.bill_url) && !hasLink(t.body, bill.bill_url)) bad(kind + ' body must contain the bill_url');
+      if (BILL_ID_PATTERN.test(bill.bill_id) && !hasLink(t.body, lessonLink('', bill.bill_id, kind))) bad(kind + ' body must contain ' + lessonLink('', bill.bill_id, kind));
     });
   });
   return errors;
@@ -582,6 +603,91 @@ function scrubMessage(message) {
     .replace(/\+?\d[\d\s().\-]{5,}\d/g, '[number]')
     .replace(/(["'])(?:(?!\1).)*\1/g, '[value]')
     .slice(0, 200);
+}
+
+// Reads the Legislature's own hearing notices. Pure text in, plain objects out, so Node can test it on real notices.
+
+var MEETING_PAGES = [
+  'https://capitol.texas.gov/Committees/MeetingsUpcoming.aspx?Chamber=H',
+  'https://capitol.texas.gov/Committees/MeetingsUpcoming.aspx?Chamber=S'
+];
+
+function plainText_(html) {
+  var names = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: "'", lsquo: "'", rdquo: '"', ldquo: '"', ndash: '-', mdash: '-' };
+  return String(html)
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(head|style|script)\b[\s\S]*?<\/\1>/gi, '')
+    // Notices are saved from Word, so a line break in the file is only a space.
+    .replace(/\s+/g, ' ')
+    .replace(/<br[^>]*>|<\/(p|tr|div|li|h\d)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(+n); })
+    .replace(/&([a-z]+);/gi, function (m, n) { return names[n.toLowerCase()] || m; })
+    .replace(/[\u2018\u2019\u0092]/g, "'").replace(/[\u2013\u2014\u0096\u0097]/g, '-')
+    .replace(/[^\S\n]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{2,}/g, '\n').trim();
+}
+
+// The notice addresses on an upcoming-meetings page, or null when the page does not look the way it should.
+function noticeLinks(html) {
+  var found = [], seen = Object.create(null), m;
+  var link = /\/tlodocs\/(\w+)\/schedules\/html\/(C\w+)\.HTM/gi;
+  while ((m = link.exec(String(html)))) {
+    var url = 'https://capitol.texas.gov/tlodocs/' + m[1].toUpperCase() + '/schedules/html/' + m[2].toUpperCase() + '.HTM';
+    if (!seen[url]) { seen[url] = true; found.push(url); }
+  }
+  if (found.length || /No meetings have been scheduled/i.test(html)) return found;
+  return null;
+}
+
+// Returns null for anything that is not a public hearing with a date and time we can read.
+function parseNotice(html, url) {
+  var text = plainText_(html);
+  if (!/NOTICE\s+OF\s+(A\s+)?PUBLIC\s+HEARING/i.test(text)) return null;
+  var top = text.slice(0, 1500);
+  var chamber = /HOUSE\s+OF\s+REPRESENTATIVES/i.test(top.slice(0, 300)) ? 'House' : /\bSENATE\b/i.test(top.slice(0, 300)) ? 'Senate' : '';
+  function field(name, next) {
+    var m = new RegExp('(?:^|\\n)\\s*' + name + '\\s*:\\s*([\\s\\S]*?)\\s*(?=\\n\\s*(?:' + next + ')\\s*:|\\n\\s*\\n|$)', 'i').exec(top);
+    return m ? m[1].replace(/\s+/g, ' ').trim() : '';
+  }
+  var committee = field('COMMITTEE', 'SUBCOMMITTEE|TIME\\s*&\\s*DATE|TIME');
+  var sub = field('SUBCOMMITTEE', 'TIME\\s*&\\s*DATE|TIME');
+  var when = field('TIME\\s*&\\s*DATE', 'PLACE');
+  var place = (/(?:^|\n)\s*PLACE\s*:\s*([^\n]*)/i.exec(top) || ['', ''])[1].trim();
+  var clock = /(\d{1,2}:\d{2}\s*[AP]\.?M)/i.exec(when);
+  var day = /(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),\s*(\d{4})/i.exec(when);
+  if (!chamber || !committee || !clock || !day) return null;
+  var month = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'].indexOf(day[1].toLowerCase()) + 1;
+
+  var bills = [], m;
+  function add(kind, number) {
+    var id = kind.toUpperCase() + ' ' + Number(number);
+    if (bills.indexOf(id) === -1) bills.push(id);
+  }
+  var links = /[?&](?:amp;)?Bill=(HB|SB|HJR|SJR|HCR|SCR|HR|SR)0*(\d+)/gi;
+  while ((m = links.exec(html))) add(m[1], m[2]);
+  // Some notices list a bill without linking it. A bill's row starts with its number.
+  var rows = /(?:^|\n)\s*(HB|SB|HJR|SJR|HCR|SCR|HR|SR)\s+(\d+)\b/g;
+  while ((m = rows.exec(text))) add(m[1], m[2]);
+
+  var comment = /https:\/\/comments\.house\.texas\.gov\/[^\s"'<>]*[^\s"'<>.,)]/i.exec(text);
+  var zoom = /https:\/\/[^\s"'<>]*zoom\.us\/[^\s"'<>]*register[^\s"'<>]*[^\s"'<>.,)]/i.exec(text);
+  var video = /(?:public|members of the public)[^.]{0,200}(?:testimony|testify)[^.]{0,120}(?:videoconference|virtually)|testimony will be taken[^.]{0,40}videoconference/i.test(text);
+  return {
+    chamber: chamber,
+    committee: committee + (sub ? ', ' + sub : ''),
+    date: day[3] + '-' + ('0' + month).slice(-2) + '-' + ('0' + day[2]).slice(-2),
+    time: parseTimeText(clock[1].replace(/\./g, '')),
+    // "or upon adjournment" means it can start later than the posted time.
+    later: /upon|adjourn|recess|bill referral/i.test(when),
+    place: place,
+    billIds: bills,
+    invited: /invited\s+testimony\s+only|only\s+invited\s+testimony|testimony\s+(?:is\s+|will\s+be\s+)?(?:limited\s+to\s+|by\s+)invit/i.test(text),
+    video: video,
+    videoUrl: video && zoom ? zoom[0] : '',
+    commentUrl: comment ? comment[0] : '',
+    cancelled: /\b(?:hearing|meeting)[^.\n]{0,60}\b(?:has been|is|was)\s+cancell?ed\b|\*\*[^*\n]{0,60}\bCANCELL?ED\b[^*\n]{0,40}\*\*|(?:^|\n)\s*CANCELL?ED\b/i.test(text),
+    noticeUrl: url
+  };
 }
 
 // Everything that touches Google services. Core.js is joined above this file in dist/Code.gs.
@@ -686,7 +792,8 @@ function publicData_(ss) {
     if (!g.bills.length) return;
     hearings.push({
       billIds: g.bills.map(function (b) { return billIdText(b.id); }), chamber: g.chamber, committee: g.committee, date: g.date,
-      time: g.time, place: g.place, invited: g.invited, noticeUrl: g.noticeUrl, commentUrl: g.commentUrl
+      time: g.time, later: g.later, place: g.place, invited: g.invited, video: g.video, videoUrl: g.videoUrl,
+      noticeUrl: g.noticeUrl, commentUrl: g.commentUrl
     });
   });
   var data = { bills: bills, hearings: hearings };
@@ -1160,7 +1267,10 @@ function readHearings_(ss) {
       chamber: chamber === 'house' ? 'House' : chamber === 'senate' ? 'Senate' : chamber,
       committee: cellText_(t, r, 'committee'), date: parseDateText(dateText_(t.get(r, 'date'), tz)), time: time(r, 'time'),
       place: cellText_(t, r, 'place'), testimony: cellText_(t, r, 'testimony').toLowerCase(),
-      noticeUrl: cellText_(t, r, 'notice_url'), commentUrl: cellText_(t, r, 'comment_url')
+      noticeUrl: cellText_(t, r, 'notice_url'), commentUrl: cellText_(t, r, 'comment_url'),
+      video: parseYes(t.get(r, 'video')), videoUrl: cellText_(t, r, 'video_url'), later: parseYes(t.get(r, 'starts_later')),
+      off: cellText_(t, r, 'state').toLowerCase() === 'off', auto: cellText_(t, r, 'added_by').toLowerCase() === 'auto',
+      missed: Number(t.get(r, 'missed')) || 0
     };
     h.problem = hearingProblem(h);
     h.approved = isApproved_(t, r);
@@ -1178,20 +1288,161 @@ function groupHearings_(rows, bills) {
     var key = hearingKey(h);
     var g = groups[key];
     if (!g) {
-      g = groups[key] = { key: key, chamber: h.chamber, committee: h.committee, date: h.date, time: h.time, everyKey: [], bills: [], invited: false, place: '', noticeUrl: '', commentUrl: '' };
+      g = groups[key] = { key: key, chamber: h.chamber, committee: h.committee, date: h.date, time: h.time, everyKey: [], bills: [], offBills: [], invited: false, video: false, later: false, place: '', videoUrl: '', noticeUrl: '', commentUrl: '' };
       list.push(g);
     }
-    g.everyKey.push(h.key);
     var bill = byKey[h.key];
+    if (h.off) {
+      if (h.approved && bill) g.offBills.push(bill);
+      return;
+    }
+    g.everyKey.push(h.key);
     if (!h.approved || h.problem || !bill || g.bills.indexOf(bill) !== -1) return;
     g.bills.push(bill);
     g.invited = g.invited || h.testimony === 'invited';
+    g.video = g.video || h.video;
+    g.later = g.later || h.later;
+    g.videoUrl = g.videoUrl || h.videoUrl;
     g.place = g.place || h.place;
     g.noticeUrl = g.noticeUrl || h.noticeUrl;
     g.commentUrl = g.commentUrl || h.commentUrl;
   });
   list.forEach(function (g) { g.bills.sort(byPriority); });
   return list.sort(function (a, b) { return a.date + a.time + a.key < b.date + b.time + b.key ? -1 : 1; });
+}
+
+// ---------- reading hearing notices ----------
+
+// Returns { code, text }. code 0 means no answer.
+function readPage_(url, charset) {
+  try {
+    var response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    return { code: response.getResponseCode(), text: response.getContentText(charset) };
+  } catch (err) {
+    return { code: 0, text: '' };
+  }
+}
+
+// Looks up every posted notice and keeps the Hearings tab matching the ones that name our bills.
+// Reads from the Legislature's site without the script lock, so sign-ups still get through.
+function checkHearings_(started) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var bills = readBills_(ss).byKey;
+  var summary = { notices: 0, added: 0, changed: 0, off: 0, trouble: [] };
+  if (!Object.keys(bills).length) return summary;
+  var now = austinMinute_(), today = now.slice(0, 10).replace(/-/g, '');
+  var urls = [];
+  MEETING_PAGES.forEach(function (page) {
+    var got = readPage_(page, 'UTF-8');
+    var links = got.code === 200 ? noticeLinks(got.text) : null;
+    if (!links) return summary.trouble.push('The upcoming hearings page could not be read: ' + page);
+    links.forEach(function (url) {
+      // The address holds the committee, then the date.
+      var day = /C\w{3}(\d{8})\d+\.HTM$/.exec(url);
+      if ((!day || day[1] >= today) && urls.indexOf(url) === -1) urls.push(url);
+    });
+  });
+  // Hearings we already list are checked at their own address, so a page that is briefly empty never looks like a cancellation.
+  readHearings_(ss).forEach(function (h) {
+    if (h.auto && !h.off && h.date + ' ' + h.time > now && urls.indexOf(h.noticeUrl) === -1) urls.push(h.noticeUrl);
+  });
+
+  var notices = Object.create(null);
+  for (var i = 0; i < urls.length; i++) {
+    if (Date.now() - started >= READ_BUDGET_MS) {
+      summary.trouble.push('There were too many notices to read in one run, so some wait for the next hour.');
+      break;
+    }
+    var got = readPage_(urls[i], 'windows-1252');
+    if (got.code === 404) { notices[urls[i]] = { gone: true }; continue; }
+    var notice = got.code === 200 ? parseNotice(got.text, urls[i]) : null;
+    if (notice) { notices[urls[i]] = notice; summary.notices++; }
+    else if (got.code !== 200) summary.trouble.push('A notice could not be opened: ' + urls[i]);
+    else if (/PUBLIC\s+HEARING/i.test(plainText_(got.text).slice(0, 400))) summary.trouble.push('A public hearing notice could not be understood, so check it by hand: ' + urls[i]);
+  }
+
+  var done = withLock_(function () { applyNotices_(ss, notices, now, summary); return true; });
+  if (done !== true) summary.trouble.push('The Sheet was busy, so hearings wait for the next hour.');
+  noteTrouble_(summary.trouble);
+  return summary;
+}
+
+// Call with the lock held.
+function applyNotices_(ss, notices, now, summary) {
+  var rows = readHearings_(ss), bills = readBills_(ss).byKey, fresh = [];
+  function cells(n) {
+    return {
+      chamber: n.chamber, committee: n.committee, date: n.date, time: n.time, place: n.place, testimony: n.invited ? 'invited' : 'public',
+      comment_url: n.commentUrl, video: n.video ? 'yes' : 'no', video_url: n.videoUrl, starts_later: n.later ? 'yes' : 'no'
+    };
+  }
+  rows.forEach(function (h) {
+    if (!h.auto || h.date + ' ' + h.time <= now) return;
+    var n = notices[h.noticeUrl];
+    if (!n) return;
+    if (n.cancelled || n.gone || n.billIds.indexOf(billIdText(h.key)) === -1) {
+      if (h.off) return;
+      // A notice that says it is cancelled is believed at once. Anything less has to be seen twice.
+      var off = n.cancelled || h.missed >= 1;
+      writeCells_(h.table, h.row.row, [{ state: off ? 'off' : 'on', missed: h.missed + 1 }]);
+      if (off) summary.off++;
+      return;
+    }
+    var want = cells(n), shown = { chamber: h.chamber, committee: h.committee, date: h.date, time: h.time, place: h.place, testimony: h.testimony,
+      comment_url: h.commentUrl, video: h.video ? 'yes' : 'no', video_url: h.videoUrl, starts_later: h.later ? 'yes' : 'no' };
+    var differs = h.off || Object.keys(want).some(function (k) { return want[k] !== shown[k]; });
+    if (differs || h.missed) {
+      want.state = 'on';
+      want.missed = 0;
+      writeCells_(h.table, h.row.row, [want]);
+      if (differs) summary.changed++;
+    }
+  });
+  Object.keys(notices).forEach(function (url) {
+    var n = notices[url];
+    if (n.gone || n.cancelled || n.date + ' ' + n.time <= now) return;
+    n.billIds.forEach(function (id) {
+      var key = billKey(id);
+      if (!bills[key]) return;
+      var listed = rows.some(function (h) {
+        return h.key === key && ((h.auto && h.noticeUrl === url) || (h.chamber === n.chamber && h.date === n.date && h.time === n.time && !h.off));
+      });
+      if (listed) return;
+      var row = cells(n);
+      row.bill_id = id;
+      row.notice_url = url;
+      row.approval = 'approved';
+      row.approved_at = new Date();
+      row.state = 'on';
+      row.added_by = 'auto';
+      row.missed = 0;
+      fresh.push(row);
+    });
+  });
+  if (fresh.length) appendRows_(readTable_(ss, 'Hearings', ['bill_id']), fresh);
+  summary.added = fresh.length;
+  if (summary.added || summary.changed || summary.off) forgetBills_();
+}
+
+// One bad hour is normal. Three in a row goes on the Problems tab.
+function noteTrouble_(trouble) {
+  var props = PropertiesService.getScriptProperties();
+  if (!trouble.length) {
+    props.setProperty('HEARINGS_CHECKED_AT', austinMinute_());
+    props.setProperty('HEARINGS_BAD_CHECKS', '0');
+    return;
+  }
+  var bad = Number(props.getProperty('HEARINGS_BAD_CHECKS') || 0) + 1;
+  props.setProperty('HEARINGS_BAD_CHECKS', String(bad));
+  if (bad < 3) return;
+  withLock_(function () { trouble.forEach(function (t) { reportOnce_('hearings check', t); }); });
+}
+
+function menuCheckHearings() {
+  var s = checkHearings_(Date.now());
+  SpreadsheetApp.getUi().alert('Read ' + s.notices + ' public hearing notices on the Legislature\'s site.\n\n' +
+    'Added for our bills: ' + s.added + '. Changed: ' + s.changed + '. Off the schedule: ' + s.off + '.' +
+    (s.trouble.length ? '\n\nTrouble:\n- ' + s.trouble.join('\n- ') : ''));
 }
 
 // ---------- sending ----------
@@ -1287,6 +1538,16 @@ function planSends_(ss, date, onlyPhone) {
     var alerts = [];
     hearings.forEach(function (g) {
       if (g.date + ' ' + g.time <= now) return;
+      // Only people who were told about it hear that it is off.
+      var told = hearingKind(g), offKind = 'hearing off ' + g.date + ' ' + g.time;
+      var off = g.offBills.filter(function (b) { return had[b.key] && had[b.key][told] && !had[b.key][offKind]; });
+      if (off.length) {
+        alerts.push({
+          hearing: 'off|' + g.key, kind: offKind, billIds: off.map(function (b) { return billIdText(b.id); }), keys: off.map(function (b) { return b.key; }),
+          body: hearingOffText(g, off.map(function (b) { return billIdText(b.id); })), problem: '',
+          label: 'Off the schedule: ' + shortDate(g.date) + ' ' + clockTime(g.time) + ', ' + g.chamber + ' ' + g.committee
+        });
+      }
       var named = g.bills.filter(function (b) { return b.topics.some(function (t) { return topics.indexOf(t) !== -1; }); });
       var kind = hearingKind(g);
       // One text a hearing, even if another bill is added to it later.
@@ -1304,7 +1565,7 @@ function planSends_(ss, date, onlyPhone) {
       name: cellText_(people, first, 'first_name') + ' ' + cellText_(people, first, 'last_initial'),
       full: sentInMonth_(mine, log, phone, date.slice(0, 7)) >= MONTH_LIMIT,
       lessonDone: lessonThatDay,
-      choice: lessonThatDay ? null : chooseText(topics, bills, texts, had),
+      choice: lessonThatDay ? null : chooseText(topics, bills, texts, had, siteUrl),
       alerts: alerts
     });
   });
@@ -1313,15 +1574,22 @@ function planSends_(ss, date, onlyPhone) {
 
 // Run by the hourly trigger.
 function hourlyTick() {
+  var started = Date.now();
+  var hour = austinNow_().hour;
   try {
-    sendDueTexts_();
+    // Notices can be posted any day. Checked first, so a new one goes out in the same run.
+    if (hour >= 6 && hour < 22) checkHearings_(started);
+  } catch (err) {
+    addProblem_('hearings check', '', err);
+  }
+  try {
+    sendDueTexts_(started);
   } catch (err) {
     addProblem_('hourlyTick', '', err);
   }
 }
 
-function sendDueTexts_() {
-  var started = Date.now();
+function sendDueTexts_(started) {
   var now = austinNow_();
   var lessons = inSendWindow(now.date, now.hour);
   if (!lessons && !inAlertWindow(now.hour)) return;
@@ -1618,6 +1886,7 @@ function onOpen() {
     .addItem('Approve the bill on this row', 'menuApproveBill')
     .addItem('Text me the message on this row', 'menuTextMe')
     .addItem('Show what sends next', 'menuShowNext')
+    .addItem('Check for hearings now', 'menuCheckHearings')
     .addItem('Send me a test sign-up', 'menuTestSignup')
     .addItem('Remove test sign-ups', 'menuRemoveTests')
     .addToUi();
@@ -1883,7 +2152,7 @@ function reviewBill_(ss, key) {
     'Bill: ' + bill.url, 'History: ' + bill.historyUrl];
   TEXT_KINDS.forEach(function (kind) {
     var t = texts.map[key + '|' + kind];
-    var problem = textProblem(t, bill.url, bill.id) || lessonProblem(t);
+    var problem = textProblem(t, bill.url, bill.id, readSettings_(ss).siteUrl) || lessonProblem(t);
     if (problem) wrong.push('The ' + kind + ' day: ' + problem + '.');
     if (!t) return;
     lines.push('', '--- ' + kind + ' ---', 'Text: ' + t.body, 'Source: ' + t.sourceUrl, 'Excerpt: ' + t.sourceExcerpt,
@@ -2016,14 +2285,15 @@ function showAlerts_(ss, now) {
       going[label] = (going[label] || 0) + 1;
     });
   });
-  var lines = ['', 'Hearing alerts waiting to go (any day, 10 AM to 8 PM):'];
+  var lines = ['', 'Hearing notices last read: ' + (PropertiesService.getScriptProperties().getProperty('HEARINGS_CHECKED_AT') || 'not yet') + '.', '',
+    'Hearing alerts waiting to go (any day, 10 AM to 8 PM):'];
   Object.keys(going).sort().forEach(function (k) { lines.push('- ' + k + ': ' + going[k]); });
   if (!Object.keys(going).length) lines.push('- None.');
   var bills = readBills_(ss).byKey;
   var minute = austinMinute_();
   var waiting = [];
   readHearings_(ss).forEach(function (h) {
-    if (h.date && h.time && h.date + ' ' + h.time <= minute) return;
+    if (h.off || (h.date && h.time && h.date + ' ' + h.time <= minute)) return;
     var approval = cellText_(h.table, h.row, 'approval').toLowerCase();
     if (approval === 'hold') return;
     var why = h.problem ? h.problem : !h.approved ? 'the hearing is not approved' : !bills[h.key] || !bills[h.key].approved ? 'the bill is not approved' : '';

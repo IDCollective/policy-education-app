@@ -4,7 +4,7 @@ A free AI policy education app. It helps people learn the AI bills in front of T
 
 People can read the bills without signing up. If they sign up, they get one short text each weekday that opens a lesson in the app, and a heads up when a bill in their topics gets a public hearing. Visits to the Capitol are an optional extra that opens in March 2027, once the bill list is final. The finished visit sign-up is saved in this repo under the tag `visits-version`.
 
-- `site/` is the app people see, served by GitHub Pages at aipolicy.intentionaldata.org. People use it from the link, or put it on their phone from there. No app store is involved.
+- `site/` is the app people see, served by GitHub Pages at aipolicy.intentionaldatacollective.org. People use it from the link, or put it on their phone from there. No app store is involved.
 - `backend/dist/Code.gs` is the code that lives inside the Google Sheet. It saves sign-ups and sends the texts.
 - `backend/bills/bills.json` holds the bills to load. `backend/dist/Bills.gs` is made from it.
 - `docs/education-first.md` is the plan this version follows. `SPEC.md` is the older plan for visits.
@@ -28,8 +28,8 @@ Do this signed in to the Get Intentional Data account, in the Sheet named "App S
 
 1. Make this repo public (Settings, General, Danger Zone). GitHub only serves free websites from public repos. Nothing private is in it.
 2. Settings, Pages, Source: GitHub Actions.
-3. In Squarespace, where intentionaldata.org's settings live: add a CNAME record, host `aipolicy`, pointing to `idcollective.github.io`.
-4. Back in Settings, Pages: check that the custom domain is aipolicy.intentionaldata.org, and turn on Enforce HTTPS once it is offered.
+3. Where you bought intentionaldatacollective.org, open its DNS settings: add a CNAME record, host `aipolicy`, pointing to `idcollective.github.io`.
+4. Back in Settings, Pages: check that the custom domain is aipolicy.intentionaldatacollective.org, and turn on Enforce HTTPS once it is offered.
 
 ## The bills and their texts
 
@@ -41,7 +41,7 @@ Do this signed in to the Get Intentional Data account, in the Sheet named "App S
 
 Lessons go out Monday to Friday from 10am. No one ever gets more than 30 texts in a month. Nothing you have not approved is ever sent. "Show what sends next" tells you what is lined up and what is waiting on you. To stop everything, set `texts_live` to `no`.
 
-When a bill gets a public hearing, add a row on the Hearings tab, then choose "Approve the bill on this row". It shows in the app, and everyone following that bill's topics gets an alert.
+Hearings come in on their own. Every hour the Sheet reads the Legislature's posted notices, adds any hearing for your bills to the Hearings tab, shows it in the app and texts the people following that bill's topics. If a hearing is cancelled, they get a text about that too. To keep one hearing out, set its approval to `hold`. To look right now, choose "Check for hearings now".
 
 People stop their texts by replying STOP. Twilio handles that by itself. Other replies are not read yet.
 

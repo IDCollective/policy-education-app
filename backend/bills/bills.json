@@ -16,7 +16,7 @@
     "text_version": "2026-11-09 introduced",
     "texts": {
       "bill_plain": {
-        "body": "Intentional Data Collective: HB 605, day 1 of 5. What it would do: create a new state agency, the Texas Department of Artificial Intelligence, led by five people the governor picks. It would keep a public list of the AI systems state agencies use, check the higher-risk ones on a schedule, and explain each of those in plain language for anyone to read. HB means House Bill, so it starts in the Texas House. The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
+        "body": "Intentional Data Collective: HB 605, day 1 of 5. What it would do: create a new state agency, the Texas Department of Artificial Intelligence, led by five people the governor picks. It would keep a public list of the AI systems state agencies use, check the higher-risk ones on a schedule, and explain each of those in plain language for anyone to read. HB means House Bill, so it starts in the Texas House. More: https://aipolicy.intentionaldatacollective.org/#bill/HB-605/1 The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
         "source_url": "https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
         "source_excerpt": "Sec. 2064.201(a): \"The department shall establish and maintain on its publicly accessible Internet website a searchable registry\". Reviews: Sec. 2064.105. Plain-language summaries: Sec. 2064.202. Board: Sec. 2064.052.",
         "lesson_headline": "A new state office to watch how Texas agencies use AI",
@@ -26,7 +26,7 @@
         "plain_words": "The department has to keep a list online that anyone can search."
       },
       "who_it_affects": {
-        "body": "Intentional Data Collective: HB 605, day 2 of 5. Who it affects: anyone who deals with a Texas state agency, since you could look up which AI systems it uses and read what the higher-risk ones do. State agencies would have to list their systems and keep that list current. It does not cover cities, counties, courts, lawmakers' offices or private companies just for making or using AI. The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
+        "body": "Intentional Data Collective: HB 605, day 2 of 5. Who it affects: anyone who deals with a Texas state agency, since you could look up which AI systems it uses and read what the higher-risk ones do. State agencies would have to list their systems and keep that list current. It does not cover cities, counties, courts, lawmakers' offices or private companies just for making or using AI. More: https://aipolicy.intentionaldatacollective.org/#bill/HB-605/2 The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
         "source_url": "https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
         "source_excerpt": "Sec. 2064.004 (what the chapter does not cover); Sec. 2064.104 (each agency's inventory, updated within 60 days of a change); Secs. 2064.201 and 2064.202 (public registry and summaries).",
         "lesson_headline": "You, state agencies, and who is left out",
@@ -36,7 +36,7 @@
         "plain_words": ""
       },
       "who_wrote": {
-        "body": "Intentional Data Collective: HB 605, day 3 of 5. Who's behind it: Rep. Salman Bhojani wrote it. He represents House District 92, part of Tarrant County, and he's an attorney from Euless. Before the House, he served on the Euless City Council and as mayor pro tem. Because it's a House Bill, a senator would have to carry it once it gets to the Senate. The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
+        "body": "Intentional Data Collective: HB 605, day 3 of 5. Who's behind it: Rep. Salman Bhojani wrote it. He represents House District 92, part of Tarrant County, and he's an attorney from Euless. Before the House, he served on the Euless City Council and as mayor pro tem. Because it's a House Bill, a senator would have to carry it once it gets to the Senate. More: https://aipolicy.intentionaldatacollective.org/#bill/HB-605/3 The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
         "source_url": "https://house.texas.gov/members/4115/biography",
         "source_excerpt": "Official House member page: attorney and business owner; Euless City Council and Mayor Pro Tem; represents House District 92 (Tarrant County, part). Author shown on the filed bill.",
         "lesson_headline": "Rep. Salman Bhojani, House District 92",
@@ -46,7 +46,7 @@
         "plain_words": ""
       },
       "what_to_ask": {
-        "body": "Intentional Data Collective: HB 605, day 4 of 5. Questions to ask: 1) The bill sets no fines and no new right to sue. What happens if an agency ignores a problem? 2) A person doesn't have to review what the AI decides. Should they? 3) Outside experts can test a system only when money and need allow. Is that enough? There's no wrong answer. The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
+        "body": "Intentional Data Collective: HB 605, day 4 of 5. Questions to ask: 1) The bill sets no fines and no new right to sue. What happens if an agency ignores a problem? 2) A person doesn't have to review what the AI decides. Should they? 3) Outside experts can test a system only when money and need allow. Is that enough? There's no wrong answer. More: https://aipolicy.intentionaldatacollective.org/#bill/HB-605/4 The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
         "source_url": "https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
         "source_excerpt": "Sec. 2064.157 (no private cause of action, no new basis for civil or criminal liability, no independent penalty authority); Secs. 2064.102(a) and 2064.105(c) (human oversight as a topic for rules and reviews); Sec. 2064.105(d) (testing or independent evaluation when reasonably necessary and within available resources); Secs. 2064.154 to 2064.156 (findings and corrective plans).",
         "lesson_headline": "What the bill leaves open",
@@ -56,7 +56,7 @@
         "plain_words": "This part of the law would not give anyone a new right to sue, or a new reason to be sued or charged."
       },
       "speak_up": {
-        "body": "Intentional Data Collective: HB 605, day 5 of 5. Where it stands: filed November 9 and waiting for a House committee. No hearing is set. You don't have to wait. Call the author, Rep. Bhojani, at (512) 463-0522, or your own representative, and say your name, your city and what you think of HB 605. When it gets a House hearing, we'll text you, and you can comment online from home. The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
+        "body": "Intentional Data Collective: HB 605, day 5 of 5. Where it stands: filed November 9 and waiting for a House committee. No hearing is set. You don't have to wait. Call the author, Rep. Bhojani, at (512) 463-0522, or your own representative, and say your name, your city and what you think of HB 605. When it gets a House hearing, we'll text you, and you can comment online from home. More: https://aipolicy.intentionaldatacollective.org/#bill/HB-605/5 The bill: https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
         "source_url": "https://capitol.texas.gov/tlodocs/90R/billtext/html/HB00605I.htm",
         "source_excerpt": "Filed November 9, 2026, with no committee shown in the bill's history (tracker refresh, December 24, 2026). Capitol office number from the official House member page.",
         "lesson_headline": "Waiting for a committee, and you can still speak up now",

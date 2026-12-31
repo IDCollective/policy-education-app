@@ -61,7 +61,7 @@ test('the consent words promise 30 and the code holds the same number', () => {
 test('alert wording for each chamber and kind of testimony, ending with STOP', () => {
   const h = { chamber: 'House', date: '2027-02-09', time: '08:00', place: 'JHR 120', invited: false };
   assert.equal(core.hearingAlertText(h, ['HB 605'], ''),
-    "Intentional Data Collective: HB 605 has a Texas House hearing Tue Feb 9 at 8:00 AM, room JHR 120. You can comment from home or speak in person. Here's how: https://aipolicy.intentionaldata.org/#hearings Reply STOP to opt out.");
+    "Intentional Data Collective: HB 605 has a Texas House hearing Tue Feb 9 at 8:00 AM, room JHR 120. You can comment from home or speak in person. Here's how: https://aipolicy.intentionaldatacollective.org/#hearings Reply STOP to opt out.");
   assert.match(core.hearingAlertText(h, ['HB 605', 'HB 585'], ''), /HB 605 and HB 585 have a Texas House/);
   const tails = [
     [{ chamber: 'Senate' }, 'You can speak in person, or call and write before then.'],
@@ -252,7 +252,7 @@ test('the limit is checked again for each text in a run, and by the welcome', ()
 });
 
 test('a whole busy month stays at 30', () => {
-  const bills = Array.from({ length: 8 }, (_, i) => JSON.parse(JSON.stringify(sampleBills()[0]).replaceAll('HB 9001', `HB ${9100 + i}`)));
+  const bills = Array.from({ length: 8 }, (_, i) => JSON.parse(JSON.stringify(sampleBills()[0]).replaceAll('HB 9001', `HB ${9100 + i}`).replaceAll('HB-9001', `HB-${9100 + i}`)));
   const hearings = Array.from({ length: 15 }, (_, i) => hearing({ bill_id: 'HB 9100', date: '2027-04-20', time: `${String(i + 1).padStart(2, '0')}:00` }));
   const { fakes, app } = start({ now: '2027-03-01T16:30:00Z', hearings, bills });
   assert.equal(post(app, body()).hello, true);
@@ -282,7 +282,7 @@ test('bills carry approved lessons in order, and approved hearings that have not
   assert.deepEqual(answer.hearings.map((h) => [h.date, h.chamber, h.billIds, h.invited]), [
     ['2027-02-09', 'Senate', ['SB 9005'], false], ['2027-03-01', 'House', ['HB 9001', 'SB 9003'], true]
   ]);
-  assert.deepEqual(Object.keys(answer.hearings[0]), ['billIds', 'chamber', 'committee', 'date', 'time', 'place', 'invited', 'noticeUrl', 'commentUrl']);
+  assert.deepEqual(Object.keys(answer.hearings[0]), ['billIds', 'chamber', 'committee', 'date', 'time', 'later', 'place', 'invited', 'video', 'videoUrl', 'noticeUrl', 'commentUrl']);
   // A cached hearing still drops off when it starts.
   at(fakes, '2027-02-09T13:58:00Z');
   assert.equal(getBills(app).hearings.length, 2);

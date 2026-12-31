@@ -38,7 +38,7 @@ var RATE_LIMIT = 60;
 var RATE_WINDOW_SECONDS = 600;
 var REQUEST_MEMORY_SECONDS = 600;
 var TEST_PHONE = '+15125550142';
-var DEFAULT_SITE_URL = 'https://aipolicy.intentionaldata.org';
+var DEFAULT_SITE_URL = 'https://aipolicy.intentionaldatacollective.org';
 
 // A bill goes out as five days of texts and lessons, in this order.
 var TEXT_KINDS = ['bill_plain', 'who_it_affects', 'who_wrote', 'what_to_ask', 'speak_up'];
@@ -56,6 +56,8 @@ var SEND_FROM_HOUR = 10;
 var SEND_UNTIL_HOUR = 14;
 // Apps Script stops a run at 6 minutes, so stop on our own terms first.
 var SEND_BUDGET_MS = 270000;
+// Reading notices comes out of the same time, so it stops early and leaves room to send.
+var READ_BUDGET_MS = 90000;
 var MAX_FAILURES_IN_A_ROW = 3;
 var WELCOME_GAP_DAYS = 31;
 var BILLS_CACHE_SECONDS = 300;
@@ -72,7 +74,7 @@ var TABS = [
   { name: 'Problems', headers: ['at', 'where', 'person_id', 'what_happened', 'fixed'] },
   { name: 'Bills', headers: ['bill_id', 'topic', 'priority', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url', 'history_url', 'text_version', 'approval', 'approved_at', 'note'] },
   { name: 'BillTexts', headers: ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body', 'bill_words', 'bill_words_where', 'plain_words', 'approval', 'approved_at', 'note'] },
-  { name: 'Hearings', headers: ['bill_id', 'chamber', 'committee', 'date', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'approval', 'approved_at', 'note'] },
+  { name: 'Hearings', headers: ['bill_id', 'chamber', 'committee', 'date', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'approval', 'approved_at', 'note', 'video', 'video_url', 'starts_later', 'state', 'added_by', 'missed'] },
   { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] }
 ];
 
@@ -82,7 +84,7 @@ var TEXT_COLUMNS = ['person_id', 'first_name', 'last_initial', 'phone_e164', 'em
   'start_time', 'end_time', 'meeting_point', 'default_bill_id', 'default_legislator_id', 'meeting_list', 'state',
   'calendar_invite_id', 'going_with', 'text_id', 'direction', 'body', 'twilio_sid', 'key', 'value', 'where', 'what_happened',
   'bill_id', 'topic', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url',
-  'history_url', 'text_version', 'approval', 'note', 'kind', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body',
+  'video', 'video_url', 'starts_later', 'added_by', 'history_url', 'text_version', 'approval', 'note', 'kind', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body',
   'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url'];
 
 var SETTINGS_DEFAULTS = [
@@ -406,8 +408,13 @@ function lessonStart(billId, kind) {
   return BODY_PREFIX + billIdText(billId) + ', day ' + (TEXT_KINDS.indexOf(kind) + 1) + ' of ' + TEXT_KINDS.length + '. ';
 }
 
+// Where the longer lesson for that day lives in the app.
+function lessonLink(siteUrl, billId, kind) {
+  return trimSite(siteUrl) + '/#bill/' + billIdText(billId).replace(' ', '-') + '/' + (TEXT_KINDS.indexOf(kind) + 1);
+}
+
 // Returns what is wrong with a lesson text, or '' when it may send.
-function textProblem(text, billUrl, billId) {
+function textProblem(text, billUrl, billId, siteUrl) {
   if (!text) return 'it has no row on BillTexts';
   if (text.count > 1) return 'it has more than one row on BillTexts';
   var start = lessonStart(billId, text.kind);
@@ -415,6 +422,8 @@ function textProblem(text, billUrl, billId) {
   if (text.body.length > LESSON_LIMIT) return 'it is ' + text.body.length + ' characters and must be ' + LESSON_LIMIT + ' or fewer';
   if (!GSM_TEXT.test(text.body)) return 'it has a character that texts cannot carry cheaply, such as a curly quote, a long dash or an emoji';
   if (!hasLink(text.body, billUrl)) return "it does not have the bill's own bill_url in it";
+  var lesson = lessonLink(siteUrl, billId, text.kind);
+  if (!hasLink(text.body, lesson)) return 'it does not have the link to its lesson, ' + lesson;
   if (!text.sourceUrl) return 'it has no source_url';
   if (!isSourceUrl(text.sourceUrl, text.kind)) return 'its source_url is not on a Texas Legislature site allowed for this day';
   if (!text.sourceExcerpt) return 'it has no source_excerpt';
@@ -424,7 +433,7 @@ function textProblem(text, billUrl, billId) {
 // The one place that decides what a person gets next.
 // bills: [{ key, id, topics, priority, url, approved, hold }]. texts: by key + '|' + kind. had: by key, then kind.
 // Returns null when there is nothing left. "wait" means the next text is known but may not send yet.
-function chooseText(topics, bills, texts, had) {
+function chooseText(topics, bills, texts, had, siteUrl) {
   var mine = bills.filter(function (b) {
     // A bill on hold is passed over, so no one waits behind it. They pick it back up if it is approved again.
     return !b.hold && b.topics.some(function (t) { return topics.indexOf(t) !== -1; });
@@ -440,7 +449,7 @@ function chooseText(topics, bills, texts, had) {
   var text = texts[bill.key + '|' + kind];
   var choice = { billId: bill.id, key: bill.key, kind: kind, body: text ? text.body : '', wait: '', problem: '' };
   if (!bill.approved || (text && !text.approved)) choice.wait = 'approval';
-  else if ((choice.problem = textProblem(text, bill.url, bill.id) || lessonProblem(text))) choice.wait = 'rule';
+  else if ((choice.problem = textProblem(text, bill.url, bill.id, siteUrl) || lessonProblem(text))) choice.wait = 'rule';
   return choice;
 }
 
@@ -474,6 +483,7 @@ function hearingProblem(h) {
   if (h.testimony !== 'public' && h.testimony !== 'invited') return 'testimony must be public or invited';
   if (!isCapitolUrl(h.noticeUrl)) return 'notice_url must be on capitol.texas.gov';
   if (h.commentUrl && !/^https:\/\/comments\.house\.texas\.gov\/\S*$/.test(h.commentUrl)) return 'comment_url must be on comments.house.texas.gov';
+  if (h.videoUrl && !/^https:\/\/(?:[\w-]+\.)*(?:zoom\.us|texas\.gov)\/\S+$/.test(h.videoUrl)) return 'video_url must be a zoom.us or texas.gov sign-up address';
   if (hasEmDash(h.committee) || hasEmDash(h.place)) return 'it has an em dash';
   return '';
 }
@@ -489,16 +499,26 @@ function hearingKind(h) {
 }
 
 function hearingAlertText(h, billIds, siteUrl) {
-  var how = h.chamber === 'House'
+  var how = h.video ? (h.chamber === 'House' ? 'You can comment from home, or sign up to speak by video.' : 'The public can sign up to speak by video.') : h.chamber === 'House'
     ? (h.invited ? 'Only invited speakers will talk, and you can still comment from home.' : 'You can comment from home or speak in person.')
     : (h.invited ? 'Only invited speakers will talk, and you can call or write before then.' : 'You can speak in person, or call and write before then.');
   var room = h.place ? ', ' + (/^room\b/i.test(h.place) ? '' : 'room ') + h.place : '';
   function build(subject) {
-    return BODY_PREFIX + subject + ' a Texas ' + h.chamber + ' hearing ' + shortDate(h.date) + ' at ' + clockTime(h.time) + room + '. ' +
+    return BODY_PREFIX + subject + ' a Texas ' + h.chamber + ' hearing ' + shortDate(h.date) + ' at ' + clockTime(h.time) + (h.later ? ' or later' : '') + room + '. ' +
       how + " Here's how: " + trimSite(siteUrl) + '/#hearings Reply STOP to opt out.';
   }
   var text = build(joinWords(billIds) + (billIds.length > 1 ? ' have' : ' has'));
   return text.length < TEXT_LIMIT || billIds.length < 2 ? text : build(billIds.length + ' bills you follow have');
+}
+
+// For people who were already told about a hearing that is no longer happening.
+function hearingOffText(h, billIds) {
+  function build(subject, one) {
+    return BODY_PREFIX + 'The Texas ' + h.chamber + ' hearing on ' + subject + ' set for ' + shortDate(h.date) + ' at ' + clockTime(h.time) +
+      ' is off the schedule. If ' + (one ? 'it gets' : 'they get') + " a new date, we'll text you. Reply STOP to opt out.";
+  }
+  var text = build(joinWords(billIds), billIds.length === 1);
+  return text.length < TEXT_LIMIT ? text : build(billIds.length + ' bills you follow', false);
 }
 
 // Compares versions like 2, 10, 2027-01-05 or 2027-01-05.2 by their numbers.
@@ -569,6 +589,7 @@ function checkBillSeed(list) {
       }
       if (!GSM_TEXT.test(t.body)) bad(kind + ' body has a character outside plain text messaging, such as a curly quote or emoji');
       if (isCapitolUrl(bill.bill_url) && !hasLink(t.body, bill.bill_url)) bad(kind + ' body must contain the bill_url');
+      if (BILL_ID_PATTERN.test(bill.bill_id) && !hasLink(t.body, lessonLink('', bill.bill_id, kind))) bad(kind + ' body must contain ' + lessonLink('', bill.bill_id, kind));
     });
   });
   return errors;
@@ -583,4 +604,4 @@ function scrubMessage(message) {
     .slice(0, 200);
 }
 
-if (typeof module !== 'undefined') module.exports = { TIME_ZONE, CALENDAR_NAME, CONSENT_VERSION, CONSENT_TEXT, TOPICS, TABS, TEXT_COLUMNS, SETTINGS_DEFAULTS, MAX_BODY_BYTES, TEXT_LIMIT, TEST_PHONE, seedVisits, parseYes, utf8Length, normalizePhone, safeCell, cleanSource, looksLikeName, validateSignup, mergeTopics, parseDateText, parseTimeText, shortDate, clockTime, welcomeText, confirmationEmail, eventTitle, eventDescription, scrubMessage, TEXT_KINDS, BODY_PREFIX, joinWords, welcomeBillsText, billsEmail, billKey, billIdText, BILL_ID_PATTERN, hasLink, priorityNumber, isCapitolUrl, textProblem, lessonStart, LESSON_LIMIT, lessonProblem, isSourceUrl, hearingProblem, hearingKey, hearingKind, hearingAlertText, inAlertWindow, MONTH_LIMIT, chooseText, inSendWindow, nextSendDate, newerVersion, checkBillSeed };
+if (typeof module !== 'undefined') module.exports = { TIME_ZONE, CALENDAR_NAME, CONSENT_VERSION, CONSENT_TEXT, TOPICS, TABS, TEXT_COLUMNS, SETTINGS_DEFAULTS, MAX_BODY_BYTES, TEXT_LIMIT, TEST_PHONE, seedVisits, parseYes, utf8Length, normalizePhone, safeCell, cleanSource, looksLikeName, validateSignup, mergeTopics, parseDateText, parseTimeText, shortDate, clockTime, welcomeText, confirmationEmail, eventTitle, eventDescription, scrubMessage, TEXT_KINDS, BODY_PREFIX, joinWords, welcomeBillsText, billsEmail, billKey, billIdText, BILL_ID_PATTERN, hasLink, priorityNumber, isCapitolUrl, textProblem, lessonStart, LESSON_LIMIT, lessonProblem, isSourceUrl, hearingProblem, hearingKey, hearingKind, hearingAlertText, hearingOffText, lessonLink, inAlertWindow, MONTH_LIMIT, chooseText, inSendWindow, nextSendDate, newerVersion, checkBillSeed };

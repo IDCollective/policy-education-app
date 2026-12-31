@@ -4,7 +4,7 @@ Capitol visits open in March, once the bill list is final. Until then the app te
 
 This file is the build contract for the change. Where it disagrees with SPEC.md, this file wins. Never use em dashes anywhere.
 
-Education comes first everywhere: the address (aipolicy.intentionaldata.org), the name, the icon and the front screen are about AI policy education. The app's name is AI Policy. Visits are only ever mentioned as something a person can choose.
+Education comes first everywhere: the address (aipolicy.intentionaldatacollective.org), the name, the icon and the front screen are about AI policy education. The app's name is AI Policy. Visits are only ever mentioned as something a person can choose.
 
 ## The texts
 
@@ -124,5 +124,20 @@ Columns: bill_id, chamber (`House` or `Senate`), committee, date, time, place, t
 
 Real texts must keep these shapes, or phone companies can block them.
 
-- Lesson: `Intentional Data Collective: HB 605, day 1 of 5. {the lesson itself, in full sentences} The bill: {bill_url}` The lesson is taught in the text, never behind a link. The only link is the bill. Up to 640 characters, plain characters only.
+- Lesson: `Intentional Data Collective: HB 605, day 1 of 5. {the lesson itself, in full sentences} More: {site_url}/#bill/HB-605/1 The bill: {bill_url}` The lesson is taught in the text itself, followed by the link to the longer lesson in the app and the link to the bill, both required. Up to 640 characters, plain characters only.
 - Hearing: `Intentional Data Collective: HB 605 has a Texas House hearing {date} at {time}, room {room}. You can comment from home or speak in person. Here's how: {site_url}/#hearings Reply STOP to opt out.`
+
+## Hearings come in on their own (December 31, 2026)
+
+Dominique does not type in hearings. Every hour from 6am to 10pm the Sheet reads the Legislature's upcoming meetings pages for both chambers, opens each notice, and adds a Hearings row for every bill on the Bills tab that is on the agenda. Those rows are approved by themselves, because the wording comes only from the official notice. Alerts still need the bill to be approved and texts to be live.
+
+- Only notices titled public hearing count. Formal meetings take no testimony, so they are skipped.
+- A new time updates the row and sends a new text. A cancelled hearing leaves the app, and people who were told about it get a text saying it is off.
+- A hearing is only called off when its own notice says so, or when the notice or the bill is missing from it twice in a row. A site that is down never counts as a cancellation.
+- `approval` set to `hold` on a Hearings row keeps it out, and the reader leaves that alone. Rows typed in by hand still work.
+- After three bad checks in a row, the Problems tab says what went wrong. "Check for hearings now" in the menu runs it on the spot.
+- We do not read the bill history pages, because the site asks automated readers to stay out of /BillLookup/.
+
+## Testifying (checked against notices and rules, December 31, 2026)
+
+Anyone can sign up to testify in person. Some hearings also let the public sign up online and testify by video (the 2025 redistricting hearings in both chambers did). The app says so for a hearing only when its own notice does. House and Senate rules for 2027 get set in January, so check this page again then.

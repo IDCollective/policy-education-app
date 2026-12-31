@@ -45,6 +45,7 @@ def bills():
 def hearings():
     return [dict(billIds=['HB 9001', 'HB 9003'], chamber='House', committee='State Affairs', date='2027-02-09', time='08:00', place='JHR 120', invited=False,
                  noticeUrl='https://capitol.texas.gov/tlodocs/90R/schedules/html/C450.HTM', commentUrl='https://comments.house.texas.gov/home?c=c450'),
+            dict(billIds=['HB 9001'], chamber='Senate', committee='Business', date='2027-02-20', time='09:00', later=True, place='E1.036', invited=False, video=True, videoUrl='https://zoom.us/meeting/register/abc', noticeUrl='https://capitol.texas.gov/x.HTM', commentUrl=''),
             dict(billIds=['HB 9002'], chamber='Senate', committee='Education', date='2027-02-10', time='13:30', place='E1.028', invited=True, noticeUrl='javascript:alert(1)', commentUrl='')]
 
 class Fake:
@@ -314,13 +315,13 @@ with sync_playwright() as p:
     check(page.evaluate('navigator.clipboard.readText()') == BASE + '#bill/HB-9001', 'share one bill')
     # The five days, in order, with progress kept.
     check(page.locator('.days a').count() == 5 and page.inner_text('#bill-go') == 'Start learning', 'five days listed')
-    check('Tuesday February 9, 8:00am' in page.inner_text('#bill-body') and page.locator('.hearing a').count() == 2, 'hearing on the bill')
+    check('Tuesday February 9, 8:00am' in page.inner_text('#bill-body') and page.locator('#bill-body .hearing').first.locator('a').count() == 2 and page.locator('#bill-body .hearing').count() == 2, 'hearing on the bill')
     page.click('#bill-go'); page.wait_for_function("document.getElementById('bill-id').textContent.includes('day 1')")
     check(page.url.endswith('#bill/HB-9001/1') and page.evaluate('document.activeElement.id') == 'bill-title', 'lesson address and focus')
     check(page.locator('#bill-body ul li').count() == 2 and page.locator('.bill-words').count() == 1 and 'Section 1' in page.inner_text('.bill-words'), 'lesson parts')
     for day in range(2, 6):
         page.click('#bill-go'); page.wait_for_function(f"document.getElementById('bill-id').textContent.includes('day {day}')")
-    check(page.inner_text('#bill-go') == 'Finish this bill' and page.locator('#bill-body .hearing').count() == 1 and page.locator('#bill-body a[href="#hearings"]').count() == 1, 'day five ends with speaking up')
+    check(page.inner_text('#bill-go') == 'Finish this bill' and page.locator('#bill-body .hearing').count() == 2 and page.locator('#bill-body a[href="#hearings"]').count() == 1, 'day five ends with speaking up')
     page.click('#bill-go'); page.wait_for_selector('.days'); check(page.locator('.days .check').count() == 5, 'all five checked off')
     page.reload(); page.wait_for_selector('.days .check'); page.click('#bill-back'); step(page, 'bills')
     check('Finished' in page.locator('.bill-row').first.inner_text() and '5 lessons' in page.locator('.bill-row').nth(1).inner_text(), 'progress on the list')
@@ -332,7 +333,8 @@ with sync_playwright() as p:
     page.goto(BASE + '#hearings'); step(page, 'hearings'); page.wait_for_selector('#hearing-list .hearing')
     words = page.inner_text('#hearing-list')
     check('HB 9001: ' in words and 'HB 9003: ' in words and 'Only invited speakers' in words and page.locator('#hearing-list a[href^="javascript"]').count() == 0, 'hearing list')
-    check("can't testify by phone" in page.inner_text('.hearings'), 'honest about phones')
+    check('Testify by video' in page.inner_text('.hearings') and 'Anyone can sign up to speak' in page.inner_text('.hearings'), 'ways to testify')
+    check('sign up to speak by video at this one' in words and page.locator('#hearing-list a[href^="https://zoom.us/"]').count() == 1 and 'or later' in words, 'video hearing')
     page.goto(BASE + '#bill/HB-9001'); page.wait_for_selector('#step-bill:not([hidden])')
     seen = {page.inner_text('#bill-id')}
     for _ in range(3): page.click('#bill-next'); page.wait_for_timeout(60); seen.add(page.inner_text('#bill-id'))
@@ -397,7 +399,7 @@ with sync_playwright() as p:
     for path in ('privacy.html', 'terms.html', '404.html'):
         page = open_page(browser, Fake(), (320, 568), query=path)
         layout(page, path)
-        check('[contact email]' in page.inner_text('main') or path == '404.html', f'{path} contact')
+        check('dominique.charlie@intentionaldatacollective.org' in page.inner_text('main') or path == '404.html', f'{path} contact')
         if path != '404.html': check('December 31, 2026' in page.inner_text('main'), f'{path} date')
         if path == 'privacy.html': check(page.inner_text('h1') == 'Privacy Policy' and page.title() == 'Privacy Policy' and 'We do not sell or share your SMS opt-in data or personal information with third parties for marketing purposes' in page.inner_text('main') and 'Intentional Data Collective' in page.inner_text('main'), 'privacy page has what Twilio asks for')
         if path == 'terms.html': check(page.inner_text('h1') == 'Terms & Conditions' and 'SMS Terms' in page.inner_text('main') and 'Message and data rates may apply' in page.inner_text('main') and page.evaluate('window.CAPITOL.CONSENT_TEXT') in page.inner_text('main'), 'terms page has what Twilio asks for')

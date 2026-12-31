@@ -33,7 +33,7 @@ function fill(fakes, name, header, value, match = () => true) {
 }
 // Made-up data-centers bills, each with its own id in the words.
 const manyBills = (n) => Array.from({ length: n }, (_, i) => {
-  const b = JSON.parse(JSON.stringify(sampleBills()[0]).replaceAll('HB 9001', `HB ${9100 + i}`));
+  const b = JSON.parse(JSON.stringify(sampleBills()[0]).replaceAll('HB 9001', `HB ${9100 + i}`).replaceAll('HB-9001', `HB-${9100 + i}`));
   b.priority = i + 1;
   return b;
 });
@@ -314,11 +314,12 @@ test('a run stops after about four and a half minutes and the next one carries o
 test('a text that breaks a rule does not send and shows in Problems once', () => {
   const url = sampleBills()[0].bill_url;
   const startWith = 'Intentional Data Collective: HB 9001, day 1 of 5. ';
-  const sized = (n) => `${startWith}${'x'.repeat(n - startWith.length - url.length - 1)} ${url}`;
+  const more = 'https://aipolicy.intentionaldatacollective.org/#bill/HB-9001/1';
+  const sized = (n) => `${startWith}${'x'.repeat(n - startWith.length - url.length - more.length - 2)} ${more} ${url}`;
   const broken = {
     body: [`Hello ${url}`, `Intentional Data Collective: HB 9001, day 2 of 5. ${url}`, `Intentional Data Collective: HB 900, day 1 of 5. ${url}`,
       sized(641), `${startWith}no link`, `${startWith}${url}0`, `${startWith}It\u2019s here ${url}`, `${startWith}\u201cQuoted\u201d ${url}`,
-      `${startWith}Hi \u{1F44B} ${url}`, `${startWith}a \u2014 b ${url}`],
+      `${startWith}no lesson link ${url}`, `${startWith}${more}2 ${url}`, `${startWith}${more.replace('/1', '/2')} ${url}`, `${startWith}Hi \u{1F44B} ${more} ${url}`, `${startWith}a \u2014 b ${url}`],
     source_url: ['', 'https://example.com/x', 'https://house.texas.gov/x'], source_excerpt: [''],
     lesson_headline: [''], lesson_body: [''], plain_words: ['']
   };
@@ -338,7 +339,7 @@ test('a text that breaks a rule does not send and shows in Problems once', () =>
   }
   const text = { count: 1, kind: 'bill_plain', body: sized(640), sourceUrl: url, sourceExcerpt: 'e' };
   assert.equal(core.textProblem(text, url, 'HB 9001'), '');
-  assert.equal(core.textProblem({ ...text, body: `${startWith}[a] {b} ~ 5\u20ac\nnext ${url}.` }, url, 'hb9001'), '');
+  assert.equal(core.textProblem({ ...text, body: `${startWith}[a] {b} ~ 5\u20ac\nnext ${more} ${url}.` }, url, 'hb9001'), '');
   const { fakes, app } = start();
   join(fakes, app, {});
   const [row] = tab(fakes, 'BillTexts');
@@ -375,7 +376,7 @@ test('education sign-up saves no dates, touches no calendar, and keeps what was 
   let [person] = tab(fakes, 'People');
   assert.deepEqual([person.speak_mode, person.available_dates], ['', '']);
   assert.deepEqual([tab(fakes, 'Roster').length, fakes.events.length, fakes.calendars.length], [0, 0, 0]);
-  assert.equal(sent(fakes)[0], "Hi Maria, it's Intentional Data Collective. We'll text you about AI bills on Data centers, Education and Checking AI. Read them any time: https://aipolicy.intentionaldata.org Reply STOP to opt out, HELP for help.");
+  assert.equal(sent(fakes)[0], "Hi Maria, it's Intentional Data Collective. We'll text you about AI bills on Data centers, Education and Checking AI. Read them any time: https://aipolicy.intentionaldatacollective.org Reply STOP to opt out, HELP for help.");
 
   fill(fakes, 'People', 'speak_mode', 'office');
   fill(fakes, 'People', 'available_dates', '2027-01-19');
@@ -391,7 +392,7 @@ test('education sign-up saves no dates, touches no calendar, and keeps what was 
 
 test('welcome stays under 320 and the email is honest about texts', () => {
   const longest = [...core.TOPICS].sort((a, b) => b.label.length - a.label.length).slice(0, 3).map((t) => t.id);
-  const text = core.welcomeBillsText('W'.repeat(40), longest, 'https://aipolicy.intentionaldata.org');
+  const text = core.welcomeBillsText('W'.repeat(40), longest, 'https://aipolicy.intentionaldatacollective.org');
   assert.ok(text.length < 320, `${text.length}`);
   assert.match(text, /Reply STOP to opt out, HELP for help\./);
   for (const live of [true, false]) {

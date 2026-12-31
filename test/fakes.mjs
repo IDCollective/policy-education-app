@@ -207,6 +207,8 @@ export function createFakes({ now } = {}) {
     // Runs while a text is "in flight", to play another run, a sign-up or the owner.
     onFetch: null, fetchTakesMs: 0, onConfirm: null,
     fetchReply: { code: 201, body: { sid: 'SM_fake_1', status: 'queued' } },
+    // The Legislature's site: address -> page text or a code. Kept apart from texts.
+    pages: {}, reads: [],
     activeEmail: 'owner@example.org'
   };
 
@@ -298,6 +300,12 @@ export function createFakes({ now } = {}) {
     },
     UrlFetchApp: {
       fetch(url, options) {
+        if (url.startsWith('https://capitol.texas.gov/')) {
+          state.reads.push({ url, locked });
+          const page = state.pages[url] ?? (url.includes('MeetingsUpcoming') ? 'No meetings have been scheduled.' : 404);
+          if (page === 0) throw new Error('Timed out');
+          return { getResponseCode: () => (typeof page === 'number' ? page : 200), getContentText: () => (typeof page === 'number' ? '' : page) };
+        }
         state.fetches.push({ url, options, locked, flushed: !ss.dirty, at: clock.now() });
         if (clock.at !== null) clock.at += state.fetchTakesMs;
         if (state.onFetch) state.onFetch(options.payload);

@@ -74,7 +74,7 @@ export function sampleBills() {
     const member = house ? 'https://house.texas.gov/members/example' : 'https://senate.texas.gov/member.php?d=0';
     const status = i % 2 ? 'Waiting for a committee hearing.' : 'Filed.';
     const day = (n, text, headline, paragraphs, extra = {}) => ({
-      body: `Intentional Data Collective: ${b.id}, day ${n} of 5. ${text} The bill: ${url}`,
+      body: `Intentional Data Collective: ${b.id}, day ${n} of 5. ${text} More: ${'https://aipolicy.intentionaldatacollective.org'}/#bill/${b.id.replace(' ', '-')}/${n} The bill: ${url}`,
       source_url: url, source_excerpt: 'Made-up excerpt for local testing.',
       lesson_headline: headline, lesson_body: paragraphs.join('\n\n'), ...extra
     });

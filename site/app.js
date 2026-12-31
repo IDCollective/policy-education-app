@@ -3,7 +3,14 @@
   'use strict';
 
   const cfg = window.CAPITOL || {};
-  document.querySelectorAll('[data-contact]').forEach((el) => { el.textContent = cfg.CONTACT_EMAIL; });
+  // The address may wrap after the @ on a small phone, never inside a word.
+  document.querySelectorAll('[data-contact]').forEach((el) => {
+    const [name, domain] = cfg.CONTACT_EMAIL.split('@');
+    const link = document.createElement('a');
+    link.href = 'mailto:' + cfg.CONTACT_EMAIL;
+    link.append(name + '@', document.createElement('wbr'), domain);
+    el.replaceChildren(link);
+  });
   document.querySelectorAll('[data-consent]').forEach((el) => { el.textContent = cfg.CONSENT_TEXT; });
   if (!document.getElementById('app')) return;
 
@@ -542,7 +549,7 @@
 
   function hearingCard(h) {
     const card = el('div', 'hearing');
-    card.append(el('p', 'hearing-when', longDate(h.date) + ', ' + clock(h.time)),
+    card.append(el('p', 'hearing-when', longDate(h.date) + ', ' + clock(h.time) + (h.later ? ' or later' : '')),
       el('p', '', 'Texas ' + h.chamber + ', ' + h.committee + (h.place ? ', ' + h.place : '')));
     if (currentStep === 'hearings') {
       const list = el('p', 'hearing-bills');
@@ -555,10 +562,14 @@
       });
       card.append(list);
     }
-    card.append(el('p', '', h.invited
+    const videoLink = h.video && /^https:\/\/([\w-]+\.)*(zoom\.us|texas\.gov)\//.test(h.videoUrl);
+    card.append(el('p', '', h.video
+      ? 'You can sign up to speak by video at this one.' + (h.chamber === 'House' ? ' You can also comment from home.' : '')
+      : h.invited
       ? 'Only invited speakers will talk at this one. ' + (h.chamber === 'House' ? 'You can still comment from home.' : 'You can still call or write before then.')
       : h.chamber === 'House' ? 'You can comment from home, or speak in person.' : 'You can speak in person, or call or write before then.'));
     const links = el('p', 'hearing-links');
+    if (videoLink) links.append(outLink('Sign up to speak by video', h.videoUrl));
     if (/^https:\/\/comments\.house\.texas\.gov\//.test(h.commentUrl)) links.append(outLink('Write a comment', h.commentUrl));
     if (isCapitol(h.noticeUrl)) links.append(outLink('Official notice', h.noticeUrl));
     card.append(links);

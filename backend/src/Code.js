@@ -100,7 +100,8 @@ function publicData_(ss) {
     if (!g.bills.length) return;
     hearings.push({
       billIds: g.bills.map(function (b) { return billIdText(b.id); }), chamber: g.chamber, committee: g.committee, date: g.date,
-      time: g.time, place: g.place, invited: g.invited, noticeUrl: g.noticeUrl, commentUrl: g.commentUrl
+      time: g.time, later: g.later, place: g.place, invited: g.invited, video: g.video, videoUrl: g.videoUrl,
+      noticeUrl: g.noticeUrl, commentUrl: g.commentUrl
     });
   });
   var data = { bills: bills, hearings: hearings };
@@ -574,7 +575,10 @@ function readHearings_(ss) {
       chamber: chamber === 'house' ? 'House' : chamber === 'senate' ? 'Senate' : chamber,
       committee: cellText_(t, r, 'committee'), date: parseDateText(dateText_(t.get(r, 'date'), tz)), time: time(r, 'time'),
       place: cellText_(t, r, 'place'), testimony: cellText_(t, r, 'testimony').toLowerCase(),
-      noticeUrl: cellText_(t, r, 'notice_url'), commentUrl: cellText_(t, r, 'comment_url')
+      noticeUrl: cellText_(t, r, 'notice_url'), commentUrl: cellText_(t, r, 'comment_url'),
+      video: parseYes(t.get(r, 'video')), videoUrl: cellText_(t, r, 'video_url'), later: parseYes(t.get(r, 'starts_later')),
+      off: cellText_(t, r, 'state').toLowerCase() === 'off', auto: cellText_(t, r, 'added_by').toLowerCase() === 'auto',
+      missed: Number(t.get(r, 'missed')) || 0
     };
     h.problem = hearingProblem(h);
     h.approved = isApproved_(t, r);
@@ -592,20 +596,161 @@ function groupHearings_(rows, bills) {
     var key = hearingKey(h);
     var g = groups[key];
     if (!g) {
-      g = groups[key] = { key: key, chamber: h.chamber, committee: h.committee, date: h.date, time: h.time, everyKey: [], bills: [], invited: false, place: '', noticeUrl: '', commentUrl: '' };
+      g = groups[key] = { key: key, chamber: h.chamber, committee: h.committee, date: h.date, time: h.time, everyKey: [], bills: [], offBills: [], invited: false, video: false, later: false, place: '', videoUrl: '', noticeUrl: '', commentUrl: '' };
       list.push(g);
     }
-    g.everyKey.push(h.key);
     var bill = byKey[h.key];
+    if (h.off) {
+      if (h.approved && bill) g.offBills.push(bill);
+      return;
+    }
+    g.everyKey.push(h.key);
     if (!h.approved || h.problem || !bill || g.bills.indexOf(bill) !== -1) return;
     g.bills.push(bill);
     g.invited = g.invited || h.testimony === 'invited';
+    g.video = g.video || h.video;
+    g.later = g.later || h.later;
+    g.videoUrl = g.videoUrl || h.videoUrl;
     g.place = g.place || h.place;
     g.noticeUrl = g.noticeUrl || h.noticeUrl;
     g.commentUrl = g.commentUrl || h.commentUrl;
   });
   list.forEach(function (g) { g.bills.sort(byPriority); });
   return list.sort(function (a, b) { return a.date + a.time + a.key < b.date + b.time + b.key ? -1 : 1; });
+}
+
+// ---------- reading hearing notices ----------
+
+// Returns { code, text }. code 0 means no answer.
+function readPage_(url, charset) {
+  try {
+    var response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    return { code: response.getResponseCode(), text: response.getContentText(charset) };
+  } catch (err) {
+    return { code: 0, text: '' };
+  }
+}
+
+// Looks up every posted notice and keeps the Hearings tab matching the ones that name our bills.
+// Reads from the Legislature's site without the script lock, so sign-ups still get through.
+function checkHearings_(started) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var bills = readBills_(ss).byKey;
+  var summary = { notices: 0, added: 0, changed: 0, off: 0, trouble: [] };
+  if (!Object.keys(bills).length) return summary;
+  var now = austinMinute_(), today = now.slice(0, 10).replace(/-/g, '');
+  var urls = [];
+  MEETING_PAGES.forEach(function (page) {
+    var got = readPage_(page, 'UTF-8');
+    var links = got.code === 200 ? noticeLinks(got.text) : null;
+    if (!links) return summary.trouble.push('The upcoming hearings page could not be read: ' + page);
+    links.forEach(function (url) {
+      // The address holds the committee, then the date.
+      var day = /C\w{3}(\d{8})\d+\.HTM$/.exec(url);
+      if ((!day || day[1] >= today) && urls.indexOf(url) === -1) urls.push(url);
+    });
+  });
+  // Hearings we already list are checked at their own address, so a page that is briefly empty never looks like a cancellation.
+  readHearings_(ss).forEach(function (h) {
+    if (h.auto && !h.off && h.date + ' ' + h.time > now && urls.indexOf(h.noticeUrl) === -1) urls.push(h.noticeUrl);
+  });
+
+  var notices = Object.create(null);
+  for (var i = 0; i < urls.length; i++) {
+    if (Date.now() - started >= READ_BUDGET_MS) {
+      summary.trouble.push('There were too many notices to read in one run, so some wait for the next hour.');
+      break;
+    }
+    var got = readPage_(urls[i], 'windows-1252');
+    if (got.code === 404) { notices[urls[i]] = { gone: true }; continue; }
+    var notice = got.code === 200 ? parseNotice(got.text, urls[i]) : null;
+    if (notice) { notices[urls[i]] = notice; summary.notices++; }
+    else if (got.code !== 200) summary.trouble.push('A notice could not be opened: ' + urls[i]);
+    else if (/PUBLIC\s+HEARING/i.test(plainText_(got.text).slice(0, 400))) summary.trouble.push('A public hearing notice could not be understood, so check it by hand: ' + urls[i]);
+  }
+
+  var done = withLock_(function () { applyNotices_(ss, notices, now, summary); return true; });
+  if (done !== true) summary.trouble.push('The Sheet was busy, so hearings wait for the next hour.');
+  noteTrouble_(summary.trouble);
+  return summary;
+}
+
+// Call with the lock held.
+function applyNotices_(ss, notices, now, summary) {
+  var rows = readHearings_(ss), bills = readBills_(ss).byKey, fresh = [];
+  function cells(n) {
+    return {
+      chamber: n.chamber, committee: n.committee, date: n.date, time: n.time, place: n.place, testimony: n.invited ? 'invited' : 'public',
+      comment_url: n.commentUrl, video: n.video ? 'yes' : 'no', video_url: n.videoUrl, starts_later: n.later ? 'yes' : 'no'
+    };
+  }
+  rows.forEach(function (h) {
+    if (!h.auto || h.date + ' ' + h.time <= now) return;
+    var n = notices[h.noticeUrl];
+    if (!n) return;
+    if (n.cancelled || n.gone || n.billIds.indexOf(billIdText(h.key)) === -1) {
+      if (h.off) return;
+      // A notice that says it is cancelled is believed at once. Anything less has to be seen twice.
+      var off = n.cancelled || h.missed >= 1;
+      writeCells_(h.table, h.row.row, [{ state: off ? 'off' : 'on', missed: h.missed + 1 }]);
+      if (off) summary.off++;
+      return;
+    }
+    var want = cells(n), shown = { chamber: h.chamber, committee: h.committee, date: h.date, time: h.time, place: h.place, testimony: h.testimony,
+      comment_url: h.commentUrl, video: h.video ? 'yes' : 'no', video_url: h.videoUrl, starts_later: h.later ? 'yes' : 'no' };
+    var differs = h.off || Object.keys(want).some(function (k) { return want[k] !== shown[k]; });
+    if (differs || h.missed) {
+      want.state = 'on';
+      want.missed = 0;
+      writeCells_(h.table, h.row.row, [want]);
+      if (differs) summary.changed++;
+    }
+  });
+  Object.keys(notices).forEach(function (url) {
+    var n = notices[url];
+    if (n.gone || n.cancelled || n.date + ' ' + n.time <= now) return;
+    n.billIds.forEach(function (id) {
+      var key = billKey(id);
+      if (!bills[key]) return;
+      var listed = rows.some(function (h) {
+        return h.key === key && ((h.auto && h.noticeUrl === url) || (h.chamber === n.chamber && h.date === n.date && h.time === n.time && !h.off));
+      });
+      if (listed) return;
+      var row = cells(n);
+      row.bill_id = id;
+      row.notice_url = url;
+      row.approval = 'approved';
+      row.approved_at = new Date();
+      row.state = 'on';
+      row.added_by = 'auto';
+      row.missed = 0;
+      fresh.push(row);
+    });
+  });
+  if (fresh.length) appendRows_(readTable_(ss, 'Hearings', ['bill_id']), fresh);
+  summary.added = fresh.length;
+  if (summary.added || summary.changed || summary.off) forgetBills_();
+}
+
+// One bad hour is normal. Three in a row goes on the Problems tab.
+function noteTrouble_(trouble) {
+  var props = PropertiesService.getScriptProperties();
+  if (!trouble.length) {
+    props.setProperty('HEARINGS_CHECKED_AT', austinMinute_());
+    props.setProperty('HEARINGS_BAD_CHECKS', '0');
+    return;
+  }
+  var bad = Number(props.getProperty('HEARINGS_BAD_CHECKS') || 0) + 1;
+  props.setProperty('HEARINGS_BAD_CHECKS', String(bad));
+  if (bad < 3) return;
+  withLock_(function () { trouble.forEach(function (t) { reportOnce_('hearings check', t); }); });
+}
+
+function menuCheckHearings() {
+  var s = checkHearings_(Date.now());
+  SpreadsheetApp.getUi().alert('Read ' + s.notices + ' public hearing notices on the Legislature\'s site.\n\n' +
+    'Added for our bills: ' + s.added + '. Changed: ' + s.changed + '. Off the schedule: ' + s.off + '.' +
+    (s.trouble.length ? '\n\nTrouble:\n- ' + s.trouble.join('\n- ') : ''));
 }
 
 // ---------- sending ----------
@@ -701,6 +846,16 @@ function planSends_(ss, date, onlyPhone) {
     var alerts = [];
     hearings.forEach(function (g) {
       if (g.date + ' ' + g.time <= now) return;
+      // Only people who were told about it hear that it is off.
+      var told = hearingKind(g), offKind = 'hearing off ' + g.date + ' ' + g.time;
+      var off = g.offBills.filter(function (b) { return had[b.key] && had[b.key][told] && !had[b.key][offKind]; });
+      if (off.length) {
+        alerts.push({
+          hearing: 'off|' + g.key, kind: offKind, billIds: off.map(function (b) { return billIdText(b.id); }), keys: off.map(function (b) { return b.key; }),
+          body: hearingOffText(g, off.map(function (b) { return billIdText(b.id); })), problem: '',
+          label: 'Off the schedule: ' + shortDate(g.date) + ' ' + clockTime(g.time) + ', ' + g.chamber + ' ' + g.committee
+        });
+      }
       var named = g.bills.filter(function (b) { return b.topics.some(function (t) { return topics.indexOf(t) !== -1; }); });
       var kind = hearingKind(g);
       // One text a hearing, even if another bill is added to it later.
@@ -718,7 +873,7 @@ function planSends_(ss, date, onlyPhone) {
       name: cellText_(people, first, 'first_name') + ' ' + cellText_(people, first, 'last_initial'),
       full: sentInMonth_(mine, log, phone, date.slice(0, 7)) >= MONTH_LIMIT,
       lessonDone: lessonThatDay,
-      choice: lessonThatDay ? null : chooseText(topics, bills, texts, had),
+      choice: lessonThatDay ? null : chooseText(topics, bills, texts, had, siteUrl),
       alerts: alerts
     });
   });
@@ -727,15 +882,22 @@ function planSends_(ss, date, onlyPhone) {
 
 // Run by the hourly trigger.
 function hourlyTick() {
+  var started = Date.now();
+  var hour = austinNow_().hour;
   try {
-    sendDueTexts_();
+    // Notices can be posted any day. Checked first, so a new one goes out in the same run.
+    if (hour >= 6 && hour < 22) checkHearings_(started);
+  } catch (err) {
+    addProblem_('hearings check', '', err);
+  }
+  try {
+    sendDueTexts_(started);
   } catch (err) {
     addProblem_('hourlyTick', '', err);
   }
 }
 
-function sendDueTexts_() {
-  var started = Date.now();
+function sendDueTexts_(started) {
   var now = austinNow_();
   var lessons = inSendWindow(now.date, now.hour);
   if (!lessons && !inAlertWindow(now.hour)) return;
@@ -1032,6 +1194,7 @@ function onOpen() {
     .addItem('Approve the bill on this row', 'menuApproveBill')
     .addItem('Text me the message on this row', 'menuTextMe')
     .addItem('Show what sends next', 'menuShowNext')
+    .addItem('Check for hearings now', 'menuCheckHearings')
     .addItem('Send me a test sign-up', 'menuTestSignup')
     .addItem('Remove test sign-ups', 'menuRemoveTests')
     .addToUi();
@@ -1297,7 +1460,7 @@ function reviewBill_(ss, key) {
     'Bill: ' + bill.url, 'History: ' + bill.historyUrl];
   TEXT_KINDS.forEach(function (kind) {
     var t = texts.map[key + '|' + kind];
-    var problem = textProblem(t, bill.url, bill.id) || lessonProblem(t);
+    var problem = textProblem(t, bill.url, bill.id, readSettings_(ss).siteUrl) || lessonProblem(t);
     if (problem) wrong.push('The ' + kind + ' day: ' + problem + '.');
     if (!t) return;
     lines.push('', '--- ' + kind + ' ---', 'Text: ' + t.body, 'Source: ' + t.sourceUrl, 'Excerpt: ' + t.sourceExcerpt,
@@ -1430,14 +1593,15 @@ function showAlerts_(ss, now) {
       going[label] = (going[label] || 0) + 1;
     });
   });
-  var lines = ['', 'Hearing alerts waiting to go (any day, 10 AM to 8 PM):'];
+  var lines = ['', 'Hearing notices last read: ' + (PropertiesService.getScriptProperties().getProperty('HEARINGS_CHECKED_AT') || 'not yet') + '.', '',
+    'Hearing alerts waiting to go (any day, 10 AM to 8 PM):'];
   Object.keys(going).sort().forEach(function (k) { lines.push('- ' + k + ': ' + going[k]); });
   if (!Object.keys(going).length) lines.push('- None.');
   var bills = readBills_(ss).byKey;
   var minute = austinMinute_();
   var waiting = [];
   readHearings_(ss).forEach(function (h) {
-    if (h.date && h.time && h.date + ' ' + h.time <= minute) return;
+    if (h.off || (h.date && h.time && h.date + ' ' + h.time <= minute)) return;
     var approval = cellText_(h.table, h.row, 'approval').toLowerCase();
     if (approval === 'hold') return;
     var why = h.problem ? h.problem : !h.approved ? 'the hearing is not approved' : !bills[h.key] || !bills[h.key].approved ? 'the bill is not approved' : '';

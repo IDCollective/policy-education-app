@@ -21,7 +21,7 @@ const body = (extra = {}) => ({
   action: 'signup', requestId: `request-${++counter}`, firstName: 'Maria', lastInitial: 'g',
   phone: '(512) 555-0199', email: 'maria@example.com', topics: ['education'], speakMode: 'either',
   visitIds: ['2027-01-19', '2027-01-22'], consent: true, consentVersion: '2026-12-31',
-  source: 'flyer-1', pageUrl: 'https://aipolicy.intentionaldata.org/#you', website: '', ...extra
+  source: 'flyer-1', pageUrl: 'https://aipolicy.intentionaldatacollective.org/#you', website: '', ...extra
 });
 const post = (app, data) => JSON.parse(app.doPost({ postData: { contents: typeof data === 'string' ? data : JSON.stringify(data) } }).getContent());
 const visits = (app) => JSON.parse(app.doGet({ parameter: { action: 'visits' } }).getContent());
@@ -344,7 +344,7 @@ test('Twilio errors are logged by code and never fail the sign-up', () => {
 test('menu test sign-up and removal leave real rows alone', () => {
   const { fakes, app } = start();
   app.onOpen();
-  assert.deepEqual(fakes.menus[0].items.map((i) => i[0]), ['Finish setup', 'Add bills to review', 'Approve the bill on this row', 'Text me the message on this row', 'Show what sends next', 'Send me a test sign-up', 'Remove test sign-ups']);
+  assert.deepEqual(fakes.menus[0].items.map((i) => i[0]), ['Finish setup', 'Add bills to review', 'Approve the bill on this row', 'Text me the message on this row', 'Show what sends next', 'Check for hearings now', 'Send me a test sign-up', 'Remove test sign-ups']);
   app.menuFinishSetup();
   // A real person who came from a ?from=test link must survive removal.
   post(app, body({ source: 'test' }));
