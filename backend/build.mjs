@@ -1,8 +1,16 @@
 // Joins the two source files into the single file that gets pasted into Apps Script.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
+
+// The bills the owner loads from the menu, as their own file so Code.gs works without it.
+export function buildBills(list = JSON.parse(readFileSync(at('./bills/bills.json'), 'utf8'))) {
+  const errors = createRequire(import.meta.url)('./src/Core.js').checkBillSeed(list);
+  if (errors.length) throw new Error('bills.json needs fixing:\n- ' + errors.join('\n- '));
+  return '// Made by backend/build.mjs from backend/bills/bills.json.\nvar BILL_SEED = ' + JSON.stringify(list, null, 2) + ';\n';
+}
 
 export function build() {
   const core = readFileSync(at('./src/Core.js'), 'utf8').replace(/^if \(typeof module !== 'undefined'\).*\n?/m, '');
@@ -12,6 +20,8 @@ export function build() {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   mkdirSync(at('./dist'), { recursive: true });
+  const bills = buildBills();
   writeFileSync(at('./dist/Code.gs'), build());
-  console.log('Wrote ' + at('./dist/Code.gs'));
+  writeFileSync(at('./dist/Bills.gs'), bills);
+  console.log('Wrote ' + at('./dist/Code.gs') + ' and Bills.gs');
 }

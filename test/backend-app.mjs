@@ -12,13 +12,16 @@ function start() {
   const fakes = createFakes({ now: NOW });
   const app = loadBackend(fakes);
   app.setup();
+  // These tests cover Capitol visits, which now sit behind a setting.
+  setCell(fakes, 'Settings', { key: 'visits_open' }, 'value', 'yes');
+  app.setup();
   return { fakes, app };
 }
 const body = (extra = {}) => ({
   action: 'signup', requestId: `request-${++counter}`, firstName: 'Maria', lastInitial: 'g',
   phone: '(512) 555-0199', email: 'maria@example.com', topics: ['education'], speakMode: 'either',
-  visitIds: ['2027-01-19', '2027-01-22'], consent: true, consentVersion: '2026-12-22',
-  source: 'flyer-1', pageUrl: 'https://capitol.intentionaldata.org/#you', website: '', ...extra
+  visitIds: ['2027-01-19', '2027-01-22'], consent: true, consentVersion: '2026-12-31',
+  source: 'flyer-1', pageUrl: 'https://aipolicy.intentionaldata.org/#you', website: '', ...extra
 });
 const post = (app, data) => JSON.parse(app.doPost({ postData: { contents: typeof data === 'string' ? data : JSON.stringify(data) } }).getContent());
 const visits = (app) => JSON.parse(app.doGet({ parameter: { action: 'visits' } }).getContent());
@@ -31,7 +34,7 @@ const snapshot = (fakes) => JSON.stringify({
 
 test('setup makes every tab, seeds visits, and a second run changes nothing', () => {
   const { fakes, app } = start();
-  assert.deepEqual(fakes.ss.sheets.map((s) => s.name), ['Sheet1', 'People', 'Consent', 'Visits', 'Roster', 'TextLog', 'Settings', 'Problems']);
+  assert.deepEqual(fakes.ss.sheets.map((s) => s.name), ['Sheet1', 'People', 'Consent', 'Visits', 'Roster', 'TextLog', 'Settings', 'Problems', 'Bills', 'BillTexts', 'Sends']);
   for (const s of fakes.ss.sheets.slice(1)) {
     assert.equal(s.frozen, 1);
     assert.equal(s.getRange(1, 1).getFontWeight(), 'bold');
@@ -54,6 +57,7 @@ test('setup keeps moved and extra columns and hand-typed dates', () => {
   sheet.getRange(1, 1, 1, 6).setValues([['notes', 'status', 'end_time', 'start_time', 'date', 'visit_id']]);
   sheet.getRange(2, 1, 1, 6).setValues([['keep me', 'open', '11:00', '10:00', '2027-02-02', '2027-02-02']]);
   app.setup();
+  set(fakes, 'visits_open', 'yes');
   assert.equal(count(fakes, 'Visits'), 1);
   assert.equal(tab(fakes, 'Visits')[0].notes, 'keep me');
   assert.deepEqual(visits(app).visits, [{ id: '2027-02-02', date: '2027-02-02', type: '', start: '10:00', end: '11:00' }]);
@@ -99,7 +103,7 @@ test('a sign-up saves, invites privately and emails', () => {
   assert.deepEqual([person.first_name, person.last_initial, person.phone_e164, person.topics, person.available_dates, person.source, person.status],
     ['Maria', 'G', '+15125550199', 'education', '2027-01-19, 2027-01-22', 'flyer-1', 'active']);
   const [consent] = tab(fakes, 'Consent');
-  assert.equal(consent.consent_text_version, '2026-12-22');
+  assert.equal(consent.consent_text_version, '2026-12-31');
   assert.match(consent.consent_text, /^Yes, Intentional Data Collective can text me/);
   assert.equal(consent.consent_checked, true);
   assert.deepEqual(tab(fakes, 'Roster').map((r) => [r.visit_id, r.state]), [['2027-01-19', 'held'], ['2027-01-22', 'held']]);
@@ -340,7 +344,7 @@ test('Twilio errors are logged by code and never fail the sign-up', () => {
 test('menu test sign-up and removal leave real rows alone', () => {
   const { fakes, app } = start();
   app.onOpen();
-  assert.deepEqual(fakes.menus[0].items.map((i) => i[0]), ['Finish setup', 'Send me a test sign-up', 'Remove test sign-ups']);
+  assert.deepEqual(fakes.menus[0].items.map((i) => i[0]), ['Finish setup', 'Add bills to review', 'Approve the bill on this row', 'Text me the message on this row', 'Show what sends next', 'Send me a test sign-up', 'Remove test sign-ups']);
   app.menuFinishSetup();
   // A real person who came from a ?from=test link must survive removal.
   post(app, body({ source: 'test' }));
@@ -379,12 +383,17 @@ for (const zone of ['UTC', 'Asia/Tokyo']) {
     const script = `
       import { createFakes, loadBackend } from './fakes.mjs';
       const f = createFakes({ now: '${NOW}' }); const a = loadBackend(f); a.setup();
+      for (let r = 2; r <= f.ss.getSheetByName('Settings').getLastRow(); r++) {
+        const s = f.ss.getSheetByName('Settings');
+        if (s.getRange(r, 1).getValue() === 'visits_open') s.getRange(r, 2).setValue('yes');
+      }
+      a.setup();
       a.doPost({ postData: { contents: JSON.stringify(${JSON.stringify(body({ visitIds: ['2027-01-19', '2027-03-19'] }))}) } });
       const s = f.ss.getSheetByName('Visits');
       process.stdout.write(JSON.stringify([f.events.map((e) => [e.start, e.end]), new Date(0).getTimezoneOffset()]));
     `;
     // 2027-03-19 is after the spring clock change.
-    const prepared = script.replace("a.setup();", `a.setup();
+    const prepared = script.replace("}\n      a.setup();", `}\n      a.setup();
       f.ss.getSheetByName('Visits').getRange(18, 1, 1, 5).setValues([['2027-03-19', '2027-03-19', 'friday_followup', '16:00', '17:30']]);
       f.ss.getSheetByName('Visits').getRange(18, 12).setValue('open');`);
     const out = execFileSync(process.execPath, ['--input-type=module', '-e', prepared], {
@@ -401,9 +410,11 @@ for (const zone of ['UTC', 'Asia/Tokyo']) {
 }
 
 test('dev server serves the API, state, settings and config', async () => {
-  const { server } = await startServer(0, { now: NOW });
+  const { server, app } = await startServer(0, { now: NOW });
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
+    await fetch(base + '/__set', { method: 'POST', body: JSON.stringify({ visits_open: 'yes' }) });
+    app.setup();
     const got = await fetch(base + '/exec?action=visits');
     assert.equal(got.headers.get('access-control-allow-origin'), '*');
     assert.equal((await got.json()).visits.length, 16);

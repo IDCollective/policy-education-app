@@ -4,6 +4,8 @@ Capitol visits open in March, once the bill list is final. Until then the app te
 
 This file is the build contract for the change. Where it disagrees with SPEC.md, this file wins. Never use em dashes anywhere.
 
+Education comes first everywhere: the address (aipolicy.intentionaldata.org), the name, the icon and the front screen are about AI policy education. The app's name is AI Policy. Visits are only ever mentioned as something a person can choose.
+
 ## The texts
 
 - Mondays, Wednesdays and Fridays, starting at 10am Austin time. At most one text per person per send day.
@@ -14,13 +16,13 @@ This file is the build contract for the change. Where it disagrees with SPEC.md,
 
 ## Consent (config.js and Core.js must match word for word)
 
-Version `2026-12-31`. Text: `Yes, Intentional Data Collective can text me about my topics and Capitol visits. Up to 15 texts a month. Msg and data rates may apply. Reply STOP to opt out, HELP for help.`
+Version `2026-12-31`. Text: `Yes, Intentional Data Collective can text me about AI policy, including bills in my topics and ways I can take part. Up to 15 texts a month. Msg and data rates may apply. Reply STOP to opt out, HELP for help.`
 
 ## API
 
 `GET /exec?action=bills` answers
-`{ok:true, textsLive, requireEmail, visitsOpen, bills:[{id, topic, priority, title, summary, affects, author, status, url, historyUrl}]}`
-Only approved bills with a known topic id and an https://capitol.texas.gov/ url. Sorted by priority then id. Cached five minutes with CacheService (a cache failure must never break the answer; clear the cache when bills change through the menu).
+`{ok:true, textsLive, requireEmail, visitsOpen, bills:[{id, topics, priority, title, summary, affects, author, status, url, historyUrl}]}`
+Only approved bills with one or two known topic ids and an https://capitol.texas.gov/ url. Sorted by priority then id. Cached five minutes with CacheService (a cache failure must never break the answer; clear the cache when bills change through the menu).
 
 `GET /exec?action=visits` stays as it is.
 
@@ -33,7 +35,7 @@ TOPICS in Core.js gains `label`, matching the labels in site/config.js (a test c
 ## Sheet
 
 New tabs:
-- `Bills`: bill_id (`HB 605`), topic (topic id), priority (whole number, 1 is first), title_plain, summary_plain, who_it_affects_plain, author_plain, status_plain, bill_url, history_url, text_version, approval (`needs review`, `approved`, `hold`), approved_at, note
+- `Bills`: bill_id (`HB 605`), topic (one or two topic ids, separated by a comma, because Checking AI cuts across the others), priority (whole number, 1 is first), title_plain, summary_plain, who_it_affects_plain, author_plain, status_plain, bill_url, history_url, text_version, approval (`needs review`, `approved`, `hold`), approved_at, note
 - `BillTexts`: bill_id, kind, body, source_url, source_excerpt, approval, approved_at, note. One row per bill per kind.
 - `Sends`: person_id, bill_id, kind, status (`sending`, `sent`, `failed`, `stopped`), at
 
@@ -47,18 +49,26 @@ New Settings row: `visits_open`, default `no`, "yes brings back Capitol visit si
 - Twilio error 21610 means the person replied STOP. Set People.status to `opted_out`, set Consent.opted_out_at on their rows, mark the send `stopped`. Same for the welcome text.
 - Stop cleanly after about 4.5 minutes and let the next hour carry on. Do not hold the script lock for the whole run: sign-ups must still get through. Two overlapping runs must not double send.
 - Twilio handles STOP, START and HELP replies by itself for now.
-- Every body must be under 320 characters, start with `Intentional Data Collective: `, and have a source_url and source_excerpt. One that breaks a rule does not send, and shows in Problems once, not every hour.
+- Every body must be under 320 characters, start with `Intentional Data Collective: `, contain the bill's own bill_url, and have a source_url and source_excerpt. One that breaks a rule does not send, and shows in Problems once, not every hour.
 
 ## Loading bills
 
-`backend/bills/bills.json` is an array of `{bill_id, topic, priority, title_plain, summary_plain, who_it_affects_plain, author_plain, status_plain, bill_url, history_url, text_version, texts:{bill_plain:{body,source_url,source_excerpt}, who_it_affects:{...}, who_wrote:{...}}}`. `backend/build.mjs` checks each entry (known topic, lengths, sources present, no em dashes, unique ids) and writes `backend/dist/Bills.gs` holding `var BILL_SEED = [...]`. An empty array is fine, and Code.gs must still work when Bills.gs is not there. The file ships empty for now: do not write any real bill content. Tests use made-up bills with ids like `HB 9001`.
+`backend/bills/bills.json` is an array of `{bill_id, topics, priority, title_plain, summary_plain, who_it_affects_plain, author_plain, status_plain, bill_url, history_url, text_version, texts:{bill_plain:{body,source_url,source_excerpt}, who_it_affects:{...}, who_wrote:{...}}}`. `backend/build.mjs` checks each entry (known topic, lengths, sources present, no em dashes, unique ids) and writes `backend/dist/Bills.gs` holding `var BILL_SEED = [...]`. An empty array is fine, and Code.gs must still work when Bills.gs is not there. The file ships empty for now: do not write any real bill content. Tests use made-up bills with ids like `HB 9001`.
 
 Menu item "Add bills to review": new bills are added as `needs review`. A bill already there with the same text_version keeps its words and approval, and only priority is updated. A newer text_version replaces the words and sets the bill and its texts back to `needs review`.
 
-## Menu, named "Policy education app"
+## Menu, named "AI Policy"
 
 Finish setup, Add bills to review, Approve the bill on this row (works from Bills or BillTexts, approves the bill and its three texts after an "are you sure" that shows the words), Text me the message on this row (asks for a number, sends only that text to it, works even when texts_live is no, never writes to People or Sends), Show what sends next (counts per bill and kind for the next send day, who is waiting on approval), Send me a test sign-up, Remove test sign-ups.
 
 ## Setup
 
 Finish setup in education mode: no calendar work and no complaints about dates or meeting points. It reports how many bills are approved and how many are waiting. Remove the calendar scope from appsscript.json and add `https://www.googleapis.com/auth/script.scriptapp` for the trigger. When visits_open is yes and the calendar is not allowed, setup says what to add instead of crashing.
+
+## Decided while building
+
+- A bill on `hold` is passed over, so no one waits behind it. If it is approved again they pick it back up.
+- Signing up again replaces the person's topics. It sends no second hello within 31 days.
+- Someone who replied STOP comes back by texting START and signing up again. We try the hello, and Twilio refuses it unless they did text START. An opt-out typed into the Sheet by hand is only undone by hand.
+- The answer to a sign-up has `hello: true` only when the hello text really went out.
+- The Visits tab stays empty until `visits_open` is yes. The old January dates are not filled in.

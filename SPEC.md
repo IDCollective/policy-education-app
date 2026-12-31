@@ -1,3 +1,5 @@
+> This is the plan for Capitol visit sign-up, which returns in March 2027. For what the app does now, read docs/education-first.md.
+
 # Capitol visits: build contract, stage 1 (sign-up)
 
 Owner: Intentional Data Collective. Approved design: `design/*.dc.html` (Main, Support, Topics, Speak, Dates, Texts, Details, Confirmed are stage 1). Read those files for exact words, colors, sizes and drawings. Do not reword her copy except where this file says so. No em dashes anywhere, in code comments either.

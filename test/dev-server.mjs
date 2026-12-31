@@ -5,6 +5,44 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createFakes, loadBackend, tab, setCell } from './fakes.mjs';
 
+// Made-up bills, so the page can be tried here. None of these are real.
+export function sampleBills() {
+  const rows = [
+    ['HB 9001', ['data-centers'], 1, 'Water reports from large data centers', 'Large data centers would tell the state how much water they use each year.', 'People who share a water supply with a large data center.'],
+    ['HB 9002', ['education'], 2, 'Telling families about AI in class', 'Schools would tell families which AI tools students use in class.', 'Students, parents and teachers in public schools.'],
+    ['SB 9003', ['data-centers'], 3, 'Who pays for new power lines', 'Large data centers would pay more of the cost of the power lines built for them.', 'Households and small businesses that pay an electric bill.'],
+    ['HB 9004', ['pricing'], 4, 'Rent set by computer programs', 'Landlords would say when a computer program helps set the rent.', 'People who rent their homes.'],
+    ['SB 9005', ['data-centers'], 5, 'Notice before a data center is built', 'Neighbors would hear about a large data center before building starts.', 'People who live near a planned site.'],
+    ['HB 9006', ['education', 'checking-ai'], 6, 'A person reviews AI grading', 'A teacher would check any grade that an AI tool suggests.', 'Students and teachers.'],
+    ['HB 9007', ['data-centers'], 7, 'Backup generator noise', 'Cities could set noise limits for data center generators.', 'People who live near a data center.']
+  ];
+  return rows.map(([id, topics, priority, title, summary, affects], i) => {
+    const [kind, number] = id.split(' ');
+    const url = `https://capitol.texas.gov/BillLookup/Text.aspx?LegSess=90R&Bill=${kind}${number}`;
+    const author = `Rep. Example, House District 000`;
+    const text = (body) => ({ body: `Intentional Data Collective: ${body} ${url}`, source_url: url, source_excerpt: 'Made-up excerpt for local testing.' });
+    return {
+      bill_id: id, topics, priority, title_plain: title, summary_plain: summary, who_it_affects_plain: affects,
+      author_plain: author, status_plain: i % 2 ? 'Waiting for a committee hearing.' : 'Filed.',
+      bill_url: url, history_url: url.replace('Text.aspx', 'History.aspx'), text_version: '1',
+      texts: { bill_plain: text(`${id}. ${summary}`), who_it_affects: text(`${id} matters to this group: ${affects}`), who_wrote: text(`${id} was written by ${author}.`) }
+    };
+  });
+}
+
+// The last one is left unapproved on purpose.
+export function loadSampleBills(fakes, app) {
+  app.addBills_(sampleBills());
+  for (const { bill_id } of sampleBills().slice(0, -1)) {
+    for (const name of ['Bills', 'BillTexts']) {
+      const rows = tab(fakes, name);
+      const sheet = fakes.ss.getSheetByName(name);
+      const col = Object.keys(rows[0]).indexOf('approval') + 1;
+      rows.forEach((r, i) => { if (r.bill_id === bill_id) sheet.getRange(i + 2, col).setValue('approved'); });
+    }
+  }
+}
+
 const SITE = fileURLToPath(new URL('../site/', import.meta.url));
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -19,6 +57,7 @@ export function startServer(port = 8787, options = {}) {
   fakes.properties.set('TWILIO_SID', 'AC_fake').set('TWILIO_TOKEN', 'fake').set('TWILIO_FROM', '+15125550100');
   const app = loadBackend(fakes);
   app.setup();
+  loadSampleBills(fakes, app);
 
   const sendJson = (res, status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });

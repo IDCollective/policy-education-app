@@ -56,6 +56,7 @@ class Range {
       throw new Error('The number of rows or columns in the data does not match the range.');
     }
     this.sheet.writes++;
+    this.sheet.ss.dirty = true;
     this.map((r, c) => this.sheet.put(r, c, values[r - this.row + 1][c - this.col + 1]));
     return this;
   }
@@ -199,7 +200,12 @@ export function createFakes({ now } = {}) {
   const ss = new Spreadsheet();
   const state = {
     clock, ss, events: [], calendars: [], mail: [], fetches: [], alerts: [], menus: [],
-    fail: { calendar: false, mail: false, fetch: false, lock: false },
+    fail: { calendar: false, calendarDenied: false, mail: false, fetch: false, lock: false, cache: false, trigger: false },
+    triggers: [],
+    // What the owner clicked and typed, for the menu items.
+    active: null, confirm: 'YES', prompts: [], promptReply: { button: 'OK', text: '' },
+    // Runs while a text is "in flight", to play another run, a sign-up or the owner.
+    onFetch: null, fetchTakesMs: 0, onConfirm: null,
     fetchReply: { code: 201, body: { sid: 'SM_fake_1', status: 'queued' } },
     activeEmail: 'owner@example.org'
   };
@@ -211,7 +217,20 @@ export function createFakes({ now } = {}) {
       addToUi() { state.menus.push(m); }
     };
   };
-  const ui = { createMenu: menu, alert(text) { state.alerts.push(text); } };
+  const ui = {
+    createMenu: menu,
+    Button: { YES: 'YES', NO: 'NO', OK: 'OK', CANCEL: 'CANCEL' },
+    ButtonSet: { YES_NO: 'YES_NO', OK_CANCEL: 'OK_CANCEL' },
+    alert(text, prompt, buttons) {
+      state.alerts.push(buttons ? `${text}\n${prompt}` : text);
+      if (buttons && state.onConfirm) state.onConfirm();
+      return buttons ? state.confirm : 'OK';
+    },
+    prompt(title, text) {
+      state.prompts.push(`${title}\n${text}`);
+      return { getSelectedButton: () => state.promptReply.button, getResponseText: () => state.promptReply.text };
+    }
+  };
 
   const makeEvent = (calendar, title, start, end, options) => {
     const data = {
@@ -247,13 +266,24 @@ export function createFakes({ now } = {}) {
   let locked = false;
 
   const services = {
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, getUi: () => ui, flush() {} },
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => ss,
+      getUi: () => ui,
+      flush() { ss.dirty = false; },
+      getActiveRange: () => state.active && {
+        getSheet: () => ss.getSheetByName(state.active.tab),
+        getRow: () => state.active.row
+      }
+    },
     CalendarApp: {
       getCalendarById(id) {
         const c = state.calendars.find((x) => x.id === id);
         return c ? calendarFor(c) : null;
       },
-      getOwnedCalendarsByName: (name) => state.calendars.filter((c) => c.name === name).map(calendarFor),
+      getOwnedCalendarsByName(name) {
+        if (state.fail.calendarDenied) throw new Error('Specified permissions are not sufficient to call CalendarApp.getOwnedCalendarsByName.');
+        return state.calendars.filter((c) => c.name === name).map(calendarFor);
+      },
       createCalendar(name, options = {}) {
         const c = { id: `cal-${state.calendars.length + 1}@fake`, name, ...options };
         state.calendars.push(c);
@@ -268,9 +298,11 @@ export function createFakes({ now } = {}) {
     },
     UrlFetchApp: {
       fetch(url, options) {
-        state.fetches.push({ url, options });
+        state.fetches.push({ url, options, locked, flushed: !ss.dirty, at: clock.now() });
+        if (clock.at !== null) clock.at += state.fetchTakesMs;
+        if (state.onFetch) state.onFetch(options.payload);
         if (state.fail.fetch) throw new Error('Request failed for ' + url);
-        const { code, body } = state.fetchReply;
+        const { code, body } = typeof state.fetchReply === 'function' ? state.fetchReply(options.payload) : state.fetchReply;
         if (code >= 300 && !options.muteHttpExceptions) throw new Error('Request failed with code ' + code);
         return { getResponseCode: () => code, getContentText: () => JSON.stringify(body) };
       }
@@ -278,7 +310,8 @@ export function createFakes({ now } = {}) {
     LockService: {
       getScriptLock: () => ({
         tryLock() {
-          if (state.fail.lock) return false;
+          // Like the real lock, nobody else gets it while it is held.
+          if (state.fail.lock || locked) return false;
           locked = true;
           return true;
         },
@@ -287,11 +320,14 @@ export function createFakes({ now } = {}) {
     },
     CacheService: {
       getScriptCache: () => ({
+        remove(key) { cache.delete(key); },
         get(key) {
+          if (state.fail.cache) throw new Error('Cache is unavailable');
           const hit = cache.get(key);
           return hit && hit.until > clock.now() ? hit.value : null;
         },
         put(key, value, seconds = 600) {
+          if (state.fail.cache) throw new Error('Cache is unavailable');
           if (key.length > 250 || value.length > 100000) throw new Error('Argument too large');
           cache.set(key, { value, until: clock.now() + seconds * 1000 });
         }
@@ -319,7 +355,21 @@ export function createFakes({ now } = {}) {
       getActiveUser: () => ({ getEmail: () => state.activeEmail }),
       getEffectiveUser: () => ({ getEmail: () => state.activeEmail })
     },
-    ScriptApp: {}
+    ScriptApp: {
+      getProjectTriggers: () => state.triggers.map((t) => ({ getHandlerFunction: () => t.handler })),
+      newTrigger(handler) {
+        const trigger = { handler };
+        const builder = {
+          timeBased() { return builder; },
+          everyHours(n) { trigger.everyHours = n; return builder; },
+          create() {
+            if (state.fail.trigger) throw new Error('Not allowed to create triggers');
+            state.triggers.push(trigger);
+          }
+        };
+        return builder;
+      }
+    }
   };
   state.services = services;
   state.isLocked = () => locked;
@@ -361,4 +411,19 @@ export function setCell(fakes, tabName, match, column, value) {
     }
   }
   throw new Error(`No ${tabName} row with ${key}=${want}`);
+}
+
+// What the owner does with Data > Sort: whole rows move, formats stay with the column.
+export function sortRows(fakes, tabName, column, descending = true) {
+  const sheet = fakes.ss.getSheetByName(tabName);
+  const head = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const col = head.indexOf(column);
+  const rows = [];
+  for (let r = 1; r < sheet.getLastRow(); r++) rows.push(head.map((_, c) => sheet.cells.get(`${r},${c}`)));
+  const text = (row) => String(row[col]?.v ?? '');
+  rows.sort((a, b) => (descending ? -1 : 1) * text(a).localeCompare(text(b)));
+  rows.forEach((row, i) => row.forEach((cell, c) => {
+    if (cell) sheet.cells.set(`${i + 1},${c}`, cell);
+    else sheet.cells.delete(`${i + 1},${c}`);
+  }));
 }

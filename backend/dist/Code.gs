@@ -6,24 +6,24 @@ var CALENDAR_NAME = 'Capitol visits';
 var ORG_NAME = 'Intentional Data Collective';
 
 // Must match site/config.js word for word (a test checks).
-var CONSENT_VERSION = '2026-12-22';
-var CONSENT_TEXT = 'Yes, Intentional Data Collective can text me about my topics and Capitol visits. Up to 5 texts per visit. Msg and data rates may apply. Reply STOP to opt out, HELP for help.';
+var CONSENT_VERSION = '2026-12-31';
+var CONSENT_TEXT = 'Yes, Intentional Data Collective can text me about AI policy, including bills in my topics and ways I can take part. Up to 15 texts a month. Msg and data rates may apply. Reply STOP to opt out, HELP for help.';
 
 var TOPICS = [
-  { id: 'data-centers', tracker: 'Data centers' },
-  { id: 'surveillance', tracker: 'Surveillance, license plate readers and automated enforcement' },
-  { id: 'education', tracker: 'Education' },
-  { id: 'pricing', tracker: 'Algorithmic pricing and rent' },
-  { id: 'elections', tracker: 'Elections, synthetic media and provenance' },
-  { id: 'health-care', tracker: 'Health care' },
-  { id: 'jobs', tracker: 'Employment and workforce' },
-  { id: 'kids-online', tracker: 'Online safety and minors' },
-  { id: 'state-ai', tracker: 'State agency AI governance and oversight' },
-  { id: 'labels', tracker: 'Consumer disclosure, labeling and AI vendor contracts' },
-  { id: 'high-risk', tracker: 'AI safety, high-risk systems and incident reporting' },
-  { id: 'driverless', tracker: 'Autonomous vehicles' },
-  { id: 'insurance', tracker: 'Insurance and financial services' },
-  { id: 'checking-ai', tracker: 'Evaluation, audit and accountability (any topic)' }
+  { id: 'data-centers', label: 'Data centers', tracker: 'Data centers' },
+  { id: 'surveillance', label: 'Surveillance and plate readers', tracker: 'Surveillance, license plate readers and automated enforcement' },
+  { id: 'education', label: 'Education', tracker: 'Education' },
+  { id: 'pricing', label: 'Pricing and rent', tracker: 'Algorithmic pricing and rent' },
+  { id: 'elections', label: 'Elections and deepfakes', tracker: 'Elections, synthetic media and provenance' },
+  { id: 'health-care', label: 'Health care', tracker: 'Health care' },
+  { id: 'jobs', label: 'Jobs', tracker: 'Employment and workforce' },
+  { id: 'kids-online', label: 'Kids online', tracker: 'Online safety and minors' },
+  { id: 'state-ai', label: 'How the state uses AI', tracker: 'State agency AI governance and oversight' },
+  { id: 'labels', label: "Knowing when it's AI", tracker: 'Consumer disclosure, labeling and AI vendor contracts' },
+  { id: 'high-risk', label: 'High-risk AI', tracker: 'AI safety, high-risk systems and incident reporting' },
+  { id: 'driverless', label: 'Driverless cars', tracker: 'Autonomous vehicles' },
+  { id: 'insurance', label: 'Insurance', tracker: 'Insurance and financial services' },
+  { id: 'checking-ai', label: 'Checking AI', tracker: 'Evaluation, audit and accountability (any topic)' }
 ];
 
 var SPEAK_MODES = ['hearing', 'office', 'either'];
@@ -35,6 +35,22 @@ var RATE_LIMIT = 60;
 var RATE_WINDOW_SECONDS = 600;
 var REQUEST_MEMORY_SECONDS = 600;
 var TEST_PHONE = '+15125550142';
+var DEFAULT_SITE_URL = 'https://aipolicy.intentionaldata.org';
+
+// A bill goes out as these three texts, in this order.
+var TEXT_KINDS = ['bill_plain', 'who_it_affects', 'who_wrote'];
+var BODY_PREFIX = ORG_NAME + ': ';
+var SEND_DAYS = [1, 3, 5];
+// Texts go from 10:00 until 13:59, so a run that is cut short can finish the next hour.
+var SEND_FROM_HOUR = 10;
+var SEND_UNTIL_HOUR = 14;
+// Apps Script stops a run at 6 minutes, so stop on our own terms first.
+var SEND_BUDGET_MS = 270000;
+var MAX_FAILURES_IN_A_ROW = 3;
+var WELCOME_GAP_DAYS = 31;
+var BILLS_CACHE_SECONDS = 300;
+// Twilio's code for a number that replied STOP.
+var STOPPED_STATUS = 'error 21610';
 
 var TABS = [
   { name: 'People', headers: ['person_id', 'first_name', 'last_initial', 'phone_e164', 'email', 'speak_mode', 'zip', 'topics', 'available_dates', 'source', 'created_at', 'status', 'visits_attended', 'last_active_at'] },
@@ -43,21 +59,27 @@ var TABS = [
   { name: 'Roster', headers: ['visit_id', 'person_id', 'state', 'held_at', 'matched_at', 'replied_at', 'calendar_invite_id', 'wants_support_call', 'going_with'] },
   { name: 'TextLog', headers: ['text_id', 'direction', 'phone_e164', 'body', 'twilio_sid', 'status', 'at'] },
   { name: 'Settings', headers: ['key', 'value', 'what_it_does'] },
-  { name: 'Problems', headers: ['at', 'where', 'person_id', 'what_happened', 'fixed'] }
+  { name: 'Problems', headers: ['at', 'where', 'person_id', 'what_happened', 'fixed'] },
+  { name: 'Bills', headers: ['bill_id', 'topic', 'priority', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url', 'history_url', 'text_version', 'approval', 'approved_at', 'note'] },
+  { name: 'BillTexts', headers: ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'approval', 'approved_at', 'note'] },
+  { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] }
 ];
 
 // Columns kept as plain text so the Sheet cannot turn them into dates, numbers or formulas.
 var TEXT_COLUMNS = ['person_id', 'first_name', 'last_initial', 'phone_e164', 'email', 'speak_mode', 'zip', 'topics',
   'available_dates', 'source', 'status', 'consent_text_version', 'consent_text', 'page_url', 'visit_id', 'date', 'type',
   'start_time', 'end_time', 'meeting_point', 'default_bill_id', 'default_legislator_id', 'meeting_list', 'state',
-  'calendar_invite_id', 'going_with', 'text_id', 'direction', 'body', 'twilio_sid', 'key', 'value', 'where', 'what_happened'];
+  'calendar_invite_id', 'going_with', 'text_id', 'direction', 'body', 'twilio_sid', 'key', 'value', 'where', 'what_happened',
+  'bill_id', 'topic', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url',
+  'history_url', 'text_version', 'approval', 'note', 'kind', 'source_url', 'source_excerpt'];
 
 var SETTINGS_DEFAULTS = [
   ['texts_live', 'no', 'yes sends real text messages through Twilio'],
   ['require_email', 'no', 'yes makes email required on the sign-up page'],
   ['calendar_id', '', 'The Capitol visits calendar. Setup fills this in'],
-  ['site_url', 'https://capitol.intentionaldata.org', 'Where the sign-up page lives'],
-  ['help_email', '', 'Replies to confirmation emails go here']
+  ['site_url', DEFAULT_SITE_URL, 'Where the sign-up page lives'],
+  ['help_email', '', 'Replies to confirmation emails go here'],
+  ['visits_open', 'no', 'yes brings back Capitol visit sign-up']
 ];
 
 function seedVisits() {
@@ -142,7 +164,8 @@ function looksLikeName(s) {
 }
 
 // Returns { value: cleanData } or { error: answer }.
-function validateSignup(data, requireEmail) {
+// Until visits open, the speaking choice and dates are not asked for, so they are not read.
+function validateSignup(data, requireEmail, visitsOpen) {
   function bad(code, field) { return { error: fail(code, field) }; }
 
   if (typeof data.requestId !== 'string' || !/^[A-Za-z0-9_\-]{8,100}$/.test(data.requestId)) return bad('bad_request');
@@ -168,17 +191,20 @@ function validateSignup(data, requireEmail) {
   if (!topics || topics.length < 1 || topics.length > MAX_TOPICS ||
       !topics.every(function (t) { return known.indexOf(t) !== -1; })) return bad('topics', 'topics');
 
-  if (SPEAK_MODES.indexOf(data.speakMode) === -1) return bad('speak_mode', 'speakMode');
-
-  var visitIds = Array.isArray(data.visitIds) && data.visitIds.length <= 100 ? uniqueStrings(data.visitIds) : null;
-  if (!visitIds || visitIds.length < 1) return bad('dates', 'visitIds');
+  var speakMode = '', visitIds = [];
+  if (visitsOpen) {
+    if (SPEAK_MODES.indexOf(data.speakMode) === -1) return bad('speak_mode', 'speakMode');
+    speakMode = data.speakMode;
+    visitIds = Array.isArray(data.visitIds) && data.visitIds.length <= 100 ? uniqueStrings(data.visitIds) : null;
+    if (!visitIds || visitIds.length < 1) return bad('dates', 'visitIds');
+  }
 
   if (data.consent !== true || data.consentVersion !== CONSENT_VERSION) return bad('consent', 'consent');
 
   return {
     value: {
       requestId: data.requestId, firstName: first, lastInitial: initial, phone: phone, email: email,
-      topics: topics, speakMode: data.speakMode, visitIds: visitIds,
+      topics: topics, speakMode: speakMode, visitIds: visitIds,
       source: cleanSource(data.source), pageUrl: cleanLine(data.pageUrl, 500)
     }
   };
@@ -264,6 +290,186 @@ function eventDescription(meetingPoint) {
     (meetingPoint ? 'Meeting point: ' + meetingPoint : "We'll send the meeting point before your visit.");
 }
 
+// ---------- bills and their texts ----------
+
+function joinWords(list) {
+  return list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
+}
+
+function topicLabels(ids) {
+  return TOPICS.filter(function (t) { return ids.indexOf(t.id) !== -1; })
+    .sort(function (a, b) { return ids.indexOf(a.id) - ids.indexOf(b.id); })
+    .map(function (t) { return t.label; });
+}
+
+function welcomeBillsText(first, topicIds, siteUrl) {
+  function build(about) {
+    return "Hi " + first + ", it's " + ORG_NAME + ". We'll text you about AI bills on " + about +
+      '. Read them any time: ' + (siteUrl || DEFAULT_SITE_URL) + ' Reply STOP to opt out, HELP for help.';
+  }
+  var text = build(joinWords(topicLabels(topicIds)) || 'your topics');
+  return text.length < TEXT_LIMIT ? text : build('your topics');
+}
+
+function billsEmail(first, topicIds, siteUrl, textsLive, needsStart) {
+  var lines = ['Hi ' + first + ',', '',
+    "It's " + ORG_NAME + ". You're signed up to learn about AI bills on " + (joinWords(topicLabels(topicIds)) || 'your topics') + '.', ''];
+  if (needsStart) lines.push('Texts are off for your number. To get them again, text START to the number our texts came from, then sign up again.');
+  else if (textsLive) lines.push("We'll text you on Mondays, Wednesdays and Fridays.");
+  lines.push('Read the bills any time: ' + (siteUrl || DEFAULT_SITE_URL), "In March, we'll invite you to visit the Capitol with us. Coming along is up to you.", '');
+  return { subject: "You're signed up", body: lines.join('\n') };
+}
+
+// Owners type ids by hand, so "hb9001" and "HB 9001" are the same bill.
+function billKey(id) {
+  return String(id === undefined || id === null ? '' : id).replace(/\s+/g, '').toUpperCase();
+}
+
+// A blank priority goes last, never first.
+function priorityNumber(v) {
+  var n = String(v).trim() === '' ? NaN : Number(v);
+  return n >= 1 && Math.floor(n) === n ? n : 999999;
+}
+
+function byPriority(a, b) {
+  if (a.priority !== b.priority) return a.priority - b.priority;
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+}
+
+function isCapitolUrl(url) {
+  return /^https:\/\/capitol\.texas\.gov\/\S*$/.test(String(url));
+}
+
+function isKnownTopic(id) {
+  return TOPICS.some(function (t) { return t.id === id; });
+}
+
+var BILL_ID_PATTERN = /^(HB|SB|HJR|SJR|HCR|SCR|HR|SR) \d+$/;
+var MAX_BILL_TOPICS = 2;
+
+// The id the way the app writes it: "HB 605".
+function billIdText(id) {
+  return billKey(id).replace(/^([A-Z]+)(\d+)$/, '$1 $2');
+}
+
+// The link must be the whole address, so the link to HB 605 does not pass for HB 60.
+function hasLink(body, url) {
+  for (var at = body.indexOf(url); url && at !== -1; at = body.indexOf(url, at + 1)) {
+    if (/^(?:$|[\s,;!?)\]]|\.(?:$|\s))/.test(body.slice(at + url.length))) return true;
+  }
+  return false;
+}
+
+// Returns what is wrong with a text, or '' when it may send.
+function textProblem(text, billUrl) {
+  if (!text) return 'it has no row on BillTexts';
+  if (text.count > 1) return 'it has more than one row on BillTexts';
+  if (text.body.indexOf(BODY_PREFIX) !== 0) return 'it does not start with "' + BODY_PREFIX + '"';
+  if (text.body.length >= TEXT_LIMIT) return 'it is ' + text.body.length + ' characters and must be under ' + TEXT_LIMIT;
+  if (!hasLink(text.body, billUrl)) return "it does not have the bill's own bill_url in it";
+  if (!text.sourceUrl) return 'it has no source_url';
+  if (!text.sourceExcerpt) return 'it has no source_excerpt';
+  return '';
+}
+
+// The one place that decides what a person gets next.
+// bills: [{ key, id, topics, priority, url, approved, hold }]. texts: by key + '|' + kind. had: by key, then kind.
+// Returns null when there is nothing left. "wait" means the next text is known but may not send yet.
+function chooseText(topics, bills, texts, had) {
+  var mine = bills.filter(function (b) {
+    // A bill on hold is passed over, so no one waits behind it. They pick it back up if it is approved again.
+    return !b.hold && b.topics.some(function (t) { return topics.indexOf(t) !== -1; });
+  }).sort(byPriority);
+  function count(b) {
+    return TEXT_KINDS.filter(function (k) { return had[b.key] && had[b.key][k]; }).length;
+  }
+  // Finish the bill they are on before starting another.
+  var bill = mine.filter(function (b) { var n = count(b); return n > 0 && n < TEXT_KINDS.length; })[0] ||
+    mine.filter(function (b) { return b.approved && count(b) === 0; })[0];
+  if (!bill) return null;
+  var kind = TEXT_KINDS.filter(function (k) { return !(had[bill.key] && had[bill.key][k]); })[0];
+  var text = texts[bill.key + '|' + kind];
+  var choice = { billId: bill.id, key: bill.key, kind: kind, body: text ? text.body : '', wait: '', problem: '' };
+  if (!bill.approved || (text && !text.approved)) choice.wait = 'approval';
+  else if ((choice.problem = textProblem(text, bill.url))) choice.wait = 'rule';
+  return choice;
+}
+
+function weekday(date) {
+  return new Date(date + 'T12:00:00Z').getUTCDay();
+}
+
+// date and hour are Austin wall time.
+function inSendWindow(date, hour) {
+  return SEND_DAYS.indexOf(weekday(date)) !== -1 && hour >= SEND_FROM_HOUR && hour < SEND_UNTIL_HOUR;
+}
+
+function nextSendDate(date, hour) {
+  var t = Date.parse(date + 'T12:00:00Z') + (hour >= SEND_UNTIL_HOUR ? 86400000 : 0);
+  while (SEND_DAYS.indexOf(new Date(t).getUTCDay()) === -1) t += 86400000;
+  return new Date(t).toISOString().slice(0, 10);
+}
+
+// Compares versions like 2, 10, 2027-01-05 or 2027-01-05.2 by their numbers.
+function newerVersion(a, b) {
+  var x = String(a).match(/\d+|\D+/g) || [], y = String(b).match(/\d+|\D+/g) || [];
+  for (var i = 0; i < Math.max(x.length, y.length); i++) {
+    if (x[i] === y[i]) continue;
+    if (x[i] === undefined) return false;
+    if (y[i] === undefined) return true;
+    if (/^\d/.test(x[i]) && /^\d/.test(y[i])) {
+      if (+x[i] !== +y[i]) return +x[i] > +y[i];
+    } else return x[i] > y[i];
+  }
+  return false;
+}
+
+// Used by the build, so a bad entry never reaches the Sheet. Returns a list of what is wrong.
+function checkBillSeed(list) {
+  if (!Array.isArray(list)) return ['bills.json must be an array'];
+  var errors = [], seen = Object.create(null);
+  list.forEach(function (bill, n) {
+    var name = bill && typeof bill.bill_id === 'string' && bill.bill_id.trim() ? bill.bill_id : 'entry ' + (n + 1);
+    function bad(what) { errors.push(name + ': ' + what); }
+    function words(v, field, max) {
+      if (typeof v !== 'string' || !v.trim()) bad(field + ' is missing');
+      else if (v.length > max) bad(field + ' is longer than ' + max);
+      else if (v.indexOf('\u2014') !== -1) bad(field + ' has an em dash');
+    }
+    if (!bill || typeof bill !== 'object') return bad('is not an object');
+    words(bill.bill_id, 'bill_id', 20);
+    if (!BILL_ID_PATTERN.test(bill.bill_id)) bad('bill_id must look like "HB 605"');
+    var key = billKey(bill.bill_id);
+    if (key && seen[key]) bad('is listed twice');
+    seen[key] = true;
+    var topics = Array.isArray(bill.topics) ? bill.topics : [];
+    if (topics.length < 1 || topics.length > MAX_BILL_TOPICS) bad('topics must list one or two topic ids');
+    else if (!topics.every(isKnownTopic)) bad('unknown topic');
+    else if (topics[0] === topics[1]) bad('the same topic is listed twice');
+    if (typeof bill.priority !== 'number' || priorityNumber(bill.priority) !== bill.priority) bad('priority must be a whole number from 1');
+    words(bill.title_plain, 'title_plain', 150);
+    words(bill.summary_plain, 'summary_plain', 600);
+    words(bill.who_it_affects_plain, 'who_it_affects_plain', 600);
+    words(bill.author_plain, 'author_plain', 200);
+    words(bill.status_plain, 'status_plain', 200);
+    words(String(bill.text_version === undefined ? '' : bill.text_version), 'text_version', 40);
+    ['bill_url', 'history_url'].forEach(function (f) {
+      if (!isCapitolUrl(bill[f])) bad(f + ' must start with https://capitol.texas.gov/');
+    });
+    TEXT_KINDS.forEach(function (kind) {
+      var t = bill.texts && bill.texts[kind];
+      if (!t) return bad('texts.' + kind + ' is missing');
+      words(t.body, kind + ' body', TEXT_LIMIT - 1);
+      words(t.source_url, kind + ' source_url', 500);
+      words(t.source_excerpt, kind + ' source_excerpt', 2000);
+      if (typeof t.body !== 'string') return;
+      if (t.body.indexOf(BODY_PREFIX) !== 0) bad(kind + ' body must start with "' + BODY_PREFIX + '"');
+      if (isCapitolUrl(bill.bill_url) && !hasLink(t.body, bill.bill_url)) bad(kind + ' body must contain the bill_url');
+    });
+  });
+  return errors;
+}
+
 // Problems rows must not carry anyone's details, even inside an error message.
 function scrubMessage(message) {
   return String(message)
@@ -279,8 +485,10 @@ function scrubMessage(message) {
 
 function doGet(e) {
   try {
-    if (!e || !e.parameter || e.parameter.action !== 'visits') return json_(fail('bad_request'));
-    return json_(listVisits_());
+    var action = e && e.parameter && e.parameter.action;
+    if (action === 'visits') return json_(listVisits_());
+    if (action === 'bills') return json_(listBills_());
+    return json_(fail('bad_request'));
   } catch (err) {
     addProblem_('doGet', '', err);
     return json_(fail('server'));
@@ -315,7 +523,7 @@ function handlePost_(e) {
     return { ok: true, dates: [], full: [], invites: false, textsLive: settings.textsLive, needsStart: false };
   }
 
-  var checked = validateSignup(data, settings.requireEmail);
+  var checked = validateSignup(data, settings.requireEmail, settings.visitsOpen);
   if (checked.error) return checked.error;
   return withLock_(function () { return saveSignup_(ss, settings, checked.value, false); });
 }
@@ -335,6 +543,44 @@ function listVisits_() {
       return isOpen_(v, today) && (v.limit === null || (taken[v.id] || 0) < v.limit);
     }).map(publicVisit_)
   };
+}
+
+function listBills_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var settings = readSettings_(ss);
+  return {
+    ok: true,
+    textsLive: settings.textsLive,
+    requireEmail: settings.requireEmail,
+    visitsOpen: settings.visitsOpen,
+    bills: publicBills_(ss)
+  };
+}
+
+// Only the bill list is cached, so a settings change shows at once. A cache failure just means reading the Sheet.
+function publicBills_(ss) {
+  try {
+    var hit = CacheService.getScriptCache().get('bills');
+    if (hit) return JSON.parse(hit);
+  } catch (ignored) {}
+  var bills = readBills_(ss).list.filter(function (b) {
+    return b.approved && goodTopics_(b.topics) && isCapitolUrl(b.url);
+  }).sort(byPriority).map(function (b) {
+    return {
+      id: billIdText(b.id), topics: b.topics, priority: b.priority, title: b.title, summary: b.summary, affects: b.affects,
+      author: b.author, status: b.status, url: b.url, historyUrl: isCapitolUrl(b.historyUrl) ? b.historyUrl : ''
+    };
+  });
+  try { CacheService.getScriptCache().put('bills', JSON.stringify(bills), BILLS_CACHE_SECONDS); } catch (ignored) {}
+  return bills;
+}
+
+function goodTopics_(topics) {
+  return topics.length >= 1 && topics.length <= MAX_BILL_TOPICS && topics.every(isKnownTopic);
+}
+
+function forgetBills_() {
+  try { CacheService.getScriptCache().remove('bills'); } catch (ignored) {}
 }
 
 function withLock_(work) {
@@ -360,53 +606,63 @@ function saveSignup_(ss, settings, input, isTest) {
   var recent = JSON.parse(cache.get('signups') || '[]').filter(function (t) { return nowMs - t < RATE_WINDOW_SECONDS * 1000; });
   if (!isTest && recent.length >= RATE_LIMIT) return fail('busy');
 
-  var today = today_();
+  var visitsOpen = settings.visitsOpen;
   var byId = Object.create(null);
-  readVisits_(ss).forEach(function (v) { byId[v.id] = v; });
-  var allOpen = input.visitIds.every(function (id) { return byId[id] && isOpen_(byId[id], today); });
-  if (!allOpen) return fail('dates', 'visitIds');
+  if (visitsOpen) {
+    var today = today_();
+    readVisits_(ss).forEach(function (v) { byId[v.id] = v; });
+    var allOpen = input.visitIds.every(function (id) { return byId[id] && isOpen_(byId[id], today); });
+    if (!allOpen) return fail('dates', 'visitIds');
+  }
 
   var people = readTable_(ss, 'People', ['person_id', 'phone_e164', 'status']);
-  var roster = readTable_(ss, 'Roster', ['visit_id', 'person_id', 'state']);
+  var roster = visitsOpen ? readTable_(ss, 'Roster', ['visit_id', 'person_id', 'state']) : null;
   var consent = readTable_(ss, 'Consent', ['person_id', 'consent_text_version', 'consent_text']);
 
-  var person = people.rows.filter(function (r) { return samePhone_(people.get(r, 'phone_e164'), input.phone); })[0] || null;
+  var matches = people.rows.filter(function (r) { return samePhone_(people.get(r, 'phone_e164'), input.phone); });
+  var person = matches[0] || null;
   var personId = person ? String(people.get(person, 'person_id')) : '';
   if (!personId) personId = Utilities.getUuid();
 
   var tz = ss.getSpreadsheetTimeZone();
   var mine = Object.create(null);
-  roster.rows.forEach(function (r) {
-    if (String(roster.get(r, 'person_id')) === personId) mine[dateText_(roster.get(r, 'visit_id'), tz)] = r;
-  });
-
-  var taken = seatCounts_(roster, ss);
   var held = [], full = [], fresh = [], revived = [];
-  input.visitIds.forEach(function (id) {
-    var row = mine[id];
-    if (row && hasSeat_(roster.get(row, 'state'))) { held.push(id); return; }
-    var limit = byId[id].limit;
-    if (limit !== null && (taken[id] || 0) >= limit) { full.push(id); return; }
-    held.push(id);
-    if (row) revived.push(row); else fresh.push(id);
-  });
-  if (!held.length) return fail('dates_full', 'visitIds');
-  held.sort();
+  if (visitsOpen) {
+    roster.rows.forEach(function (r) {
+      if (String(roster.get(r, 'person_id')) === personId) mine[dateText_(roster.get(r, 'visit_id'), tz)] = r;
+    });
+    var taken = seatCounts_(roster, ss);
+    input.visitIds.forEach(function (id) {
+      var row = mine[id];
+      if (row && hasSeat_(roster.get(row, 'state'))) { held.push(id); return; }
+      var limit = byId[id].limit;
+      if (limit !== null && (taken[id] || 0) >= limit) { full.push(id); return; }
+      held.push(id);
+      if (row) revived.push(row); else fresh.push(id);
+    });
+    if (!held.length) return fail('dates_full', 'visitIds');
+    held.sort();
+  }
 
   var now = new Date();
-  var status = person ? String(people.get(person, 'status')).trim().toLowerCase() : 'active';
+  // A number that is opted out on any row is opted out.
+  var statuses = matches.map(function (r) { return String(people.get(r, 'status')).trim().toLowerCase(); });
   var email = input.email || (person ? String(people.get(person, 'email')).trim() : '');
-  var oldDates = person ? splitList(dateText_(people.get(person, 'available_dates'), tz)) : [];
-  var allDates = oldDates.concat(held.filter(function (id) { return oldDates.indexOf(id) === -1; })).sort();
+  // Before visits open, signing up again is how someone changes their topics, so the new picks replace the old.
+  var topics = visitsOpen ? mergeTopics(person ? splitList(people.get(person, 'topics')) : [], input.topics) : input.topics;
   var fields = {
     first_name: input.firstName,
     last_initial: input.lastInitial,
     email: email,
-    speak_mode: input.speakMode,
-    topics: mergeTopics(person ? splitList(people.get(person, 'topics')) : [], input.topics).join(', '),
-    available_dates: allDates.join(', '),
+    topics: topics.join(', '),
     last_active_at: now
   };
+  // Before visits open, what a returning person saved earlier is left as it is.
+  if (visitsOpen) {
+    var oldDates = person ? splitList(dateText_(people.get(person, 'available_dates'), tz)) : [];
+    fields.speak_mode = input.speakMode;
+    fields.available_dates = oldDates.concat(held.filter(function (id) { return oldDates.indexOf(id) === -1; })).sort().join(', ');
+  }
   if (person) {
     // source and status stay as they were: opting back in happens only by texting START.
     fields.person_id = personId;
@@ -441,15 +697,19 @@ function saveSignup_(ss, settings, input, isTest) {
   SpreadsheetApp.flush();
 
   // Saved. Nothing below may turn this into a failure.
-  var needsStart = status === 'opted_out';
+  var needsStart = statuses.indexOf('opted_out') !== -1;
+  var mayText = statuses.every(function (s) { return s === 'active'; });
+  // Someone who replied STOP and is back signing up may have texted START since. Only Twilio knows, and it refuses if not.
+  var mayBeBack = !visitsOpen && needsStart && repliedStop_(consent, input.phone) &&
+    statuses.every(function (s) { return s === 'active' || s === 'opted_out'; });
   var visits = held.map(function (id) { return byId[id]; });
   var answer = {
     ok: true, dates: visits.map(publicVisit_), full: full, invites: false,
-    textsLive: settings.textsLive, needsStart: needsStart
+    textsLive: settings.textsLive, needsStart: needsStart, hello: false
   };
   cache.put(cacheKey, JSON.stringify(answer), REQUEST_MEMORY_SECONDS);
 
-  if (email) {
+  if (email && visitsOpen) {
     var needs = [];
     held.forEach(function (id) {
       var row = mine[id];
@@ -460,14 +720,47 @@ function saveSignup_(ss, settings, input, isTest) {
   }
 
   // The test number is made up, so the menu test never texts it.
-  if (settings.textsLive && !needsStart && !isTest) {
-    sendText_(ss, input.phone, welcomeText(input.firstName, held, answer.invites), personId);
-  } else if (email) {
-    sendEmail_(settings, email, confirmationEmail(input.firstName, visits, answer.invites), personId);
+  var texted = false;
+  if (settings.textsLive && !isTest && (mayBeBack || (mayText && (visitsOpen || !welcomedRecently_(ss, input.phone))))) {
+    var body = visitsOpen ? welcomeText(input.firstName, held, answer.invites) : welcomeBillsText(input.firstName, topics, settings.siteUrl);
+    var status = sendText_(ss, input.phone, body, personId).status;
+    texted = true;
+    answer.hello = status.indexOf('error') !== 0;
+    if (mayBeBack && answer.hello) {
+      answer.needsStart = false;
+      matches.forEach(function (r) { writeCells_(people, r.row, [{ status: 'active' }]); });
+    }
+    if (status === STOPPED_STATUS) {
+      texted = false;
+      answer.needsStart = true;
+      try { optOut_(ss, input.phone, personId); } catch (err) { addProblem_('opt out', personId, err); }
+    }
+  }
+  if (!texted && email) {
+    sendEmail_(settings, email, visitsOpen
+      ? confirmationEmail(input.firstName, visits, answer.invites)
+      : billsEmail(input.firstName, topics, settings.siteUrl, settings.textsLive, answer.needsStart), personId);
   }
 
   cache.put(cacheKey, JSON.stringify(answer), REQUEST_MEMORY_SECONDS);
   return answer;
+}
+
+// The consent allows one welcome on top of the bill texts, so signing up again does not send another.
+function welcomedRecently_(ss, phone) {
+  try {
+    var log = readTable_(ss, 'TextLog', ['phone_e164', 'body', 'status', 'at']);
+    var since = Date.now() - WELCOME_GAP_DAYS * 86400000;
+    return log.rows.some(function (r) {
+      var at = log.get(r, 'at');
+      return samePhone_(log.get(r, 'phone_e164'), phone) && isDate_(at) && at.getTime() > since &&
+        String(log.get(r, 'body')).indexOf("We'll text you about AI bills") !== -1 &&
+        String(log.get(r, 'status')).indexOf('error') !== 0;
+    });
+  } catch (err) {
+    addProblem_('textlog', '', err);
+    return true;
+  }
 }
 
 // Returns true when every date that needed an invite got one.
@@ -514,43 +807,293 @@ function sendEmail_(settings, to, mail, personId) {
 }
 
 function sendText_(ss, to, body, personId) {
-  var sid = '', status = '';
+  var result = twilioSend_(to, body);
+  recordText_(ss, to, body, personId, result);
+  return result;
+}
+
+function twilioKeys_() {
+  var props = PropertiesService.getScriptProperties();
+  var keys = { account: props.getProperty('TWILIO_SID'), token: props.getProperty('TWILIO_TOKEN'), from: props.getProperty('TWILIO_FROM') };
+  return keys.account && keys.token && keys.from ? keys : null;
+}
+
+// Only talks to Twilio, so it can run without the script lock. Never throws.
+function twilioSend_(to, body) {
+  var result = { sid: '', status: '', http: 0 };
   try {
-    var props = PropertiesService.getScriptProperties();
-    var account = props.getProperty('TWILIO_SID');
-    var token = props.getProperty('TWILIO_TOKEN');
-    var from = props.getProperty('TWILIO_FROM');
-    if (!account || !token || !from) {
-      status = 'error not_configured';
+    var keys = twilioKeys_();
+    if (!keys) {
+      result.status = 'error not_configured';
     } else {
-      var response = UrlFetchApp.fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(account) + '/Messages.json', {
+      var response = UrlFetchApp.fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(keys.account) + '/Messages.json', {
         method: 'post',
-        headers: { Authorization: 'Basic ' + Utilities.base64Encode(account + ':' + token) },
-        payload: { To: to, From: from, Body: body },
+        headers: { Authorization: 'Basic ' + Utilities.base64Encode(keys.account + ':' + keys.token) },
+        payload: { To: to, From: keys.from, Body: body },
         muteHttpExceptions: true
       });
       var code = response.getResponseCode();
+      result.http = code;
       var reply = {};
       try { reply = JSON.parse(response.getContentText()); } catch (err) { reply = {}; }
       if (code >= 200 && code < 300) {
-        sid = String(reply.sid || '');
-        status = String(reply.status || 'sent');
+        result.sid = String(reply.sid || '');
+        result.status = String(reply.status || 'sent');
       } else {
-        status = 'error ' + (reply.code || code);
+        result.status = 'error ' + (reply.code || code);
       }
     }
   } catch (err) {
     // The message of a fetch error can hold the account id, so it is not kept.
-    status = 'error network';
+    result.status = 'error network';
   }
+  return result;
+}
+
+function recordText_(ss, to, body, personId, result) {
   try {
     appendRows_(readTable_(ss, 'TextLog', ['text_id', 'phone_e164']), [{
-      text_id: Utilities.getUuid(), direction: 'out', phone_e164: to, body: body, twilio_sid: sid, status: status, at: new Date()
+      text_id: Utilities.getUuid(), direction: 'out', phone_e164: to, body: body, twilio_sid: result.sid, status: result.status, at: new Date()
     }]);
   } catch (err) {
     addProblem_('textlog', personId, err);
   }
-  if (status.indexOf('error') === 0) addProblem_('text', personId, new Error('Text not sent: ' + status), true);
+  if (result.status.indexOf('error') === 0) addProblem_('text', personId, new Error('Text not sent: ' + result.status), true);
+}
+
+// True when Twilio told us so. An opt-out the owner typed in by hand has no opted_out_at, and only the owner undoes it.
+function repliedStop_(consent, phone) {
+  return consent.rows.some(function (r) {
+    return samePhone_(consent.get(r, 'phone_e164'), phone) && consent.get(r, 'opted_out_at') !== '';
+  });
+}
+
+// Twilio says this number replied STOP.
+function optOut_(ss, phone, personId) {
+  var people = readTable_(ss, 'People', ['person_id', 'phone_e164', 'status']);
+  people.rows.forEach(function (r) {
+    if (samePhone_(people.get(r, 'phone_e164'), phone) || String(people.get(r, 'person_id')) === personId) {
+      writeCells_(people, r.row, [{ status: 'opted_out' }]);
+    }
+  });
+  var consent = readTable_(ss, 'Consent', ['person_id', 'phone_e164', 'opted_out_at']);
+  var now = new Date();
+  consent.rows.forEach(function (r) {
+    var theirs = samePhone_(consent.get(r, 'phone_e164'), phone) || String(consent.get(r, 'person_id')) === personId;
+    if (theirs && consent.get(r, 'opted_out_at') === '') writeCells_(consent, r.row, [{ opted_out_at: now }]);
+  });
+}
+
+// ---------- bills ----------
+
+function cellText_(table, r, key) {
+  return String(table.get(r, key)).trim();
+}
+
+function isApproved_(table, r) {
+  return cellText_(table, r, 'approval').toLowerCase() === 'approved';
+}
+
+// One entry per bill id. If the owner doubled a row, it counts as approved only when every copy is.
+function readBills_(ss) {
+  var t = readTable_(ss, 'Bills', ['bill_id', 'topic', 'priority', 'approval', 'bill_url', 'text_version']);
+  var list = [], byKey = Object.create(null);
+  t.rows.forEach(function (r) {
+    var key = billKey(t.get(r, 'bill_id'));
+    if (!key) return;
+    if (byKey[key]) {
+      byKey[key].approved = byKey[key].approved && isApproved_(t, r);
+      byKey[key].hold = byKey[key].hold || cellText_(t, r, 'approval').toLowerCase() === 'hold';
+      byKey[key].rows.push(r);
+      return;
+    }
+    byKey[key] = {
+      key: key, id: cellText_(t, r, 'bill_id'), topics: splitList(t.get(r, 'topic').toString().toLowerCase()),
+      priority: priorityNumber(t.get(r, 'priority')), approved: isApproved_(t, r), rows: [r],
+      hold: cellText_(t, r, 'approval').toLowerCase() === 'hold', approval: cellText_(t, r, 'approval').toLowerCase(), version: cellText_(t, r, 'text_version'),
+      title: cellText_(t, r, 'title_plain'), summary: cellText_(t, r, 'summary_plain'),
+      affects: cellText_(t, r, 'who_it_affects_plain'), author: cellText_(t, r, 'author_plain'),
+      status: cellText_(t, r, 'status_plain'), url: cellText_(t, r, 'bill_url'), historyUrl: cellText_(t, r, 'history_url')
+    };
+    list.push(byKey[key]);
+  });
+  return { table: t, list: list, byKey: byKey };
+}
+
+// Texts by bill and kind.
+function readTexts_(ss) {
+  var t = readTable_(ss, 'BillTexts', ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'approval']);
+  var map = Object.create(null);
+  t.rows.forEach(function (r) {
+    var key = billKey(t.get(r, 'bill_id')) + '|' + cellText_(t, r, 'kind').toLowerCase();
+    if (map[key]) {
+      map[key].count++;
+      map[key].approved = map[key].approved && isApproved_(t, r);
+      map[key].rows.push(r);
+      return;
+    }
+    map[key] = {
+      body: cellText_(t, r, 'body'), sourceUrl: cellText_(t, r, 'source_url'), sourceExcerpt: cellText_(t, r, 'source_excerpt'),
+      approved: isApproved_(t, r), count: 1, rows: [r]
+    };
+  });
+  return { table: t, map: map };
+}
+
+// ---------- sending ----------
+
+function austinNow_() {
+  var parts = Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd HH').split(' ');
+  return { date: parts[0], hour: Number(parts[1]) };
+}
+
+function sendWindowOpen_() {
+  var now = austinNow_();
+  return inSendWindow(now.date, now.hour);
+}
+
+// Reads the tabs fresh and works out, for each phone number, what it would get on "date".
+// Everything is matched by id and number, never by row, so sorting a tab changes nothing.
+function planSends_(ss, date, onlyPhone) {
+  var people = readTable_(ss, 'People', ['person_id', 'phone_e164', 'status', 'topics', 'source']);
+  var bills = readBills_(ss).list;
+  var texts = readTexts_(ss).map;
+  var sends = readTable_(ss, 'Sends', ['person_id', 'bill_id', 'kind', 'status', 'at']);
+
+  var history = Object.create(null);
+  sends.rows.forEach(function (r) {
+    var id = cellText_(sends, r, 'person_id');
+    (history[id] = history[id] || []).push({
+      key: billKey(sends.get(r, 'bill_id')), kind: cellText_(sends, r, 'kind').toLowerCase(),
+      // "stopped" means Twilio refused it, so they never got it.
+      had: cellText_(sends, r, 'status').toLowerCase() !== 'stopped',
+      date: dateText_(sends.get(r, 'at'), TIME_ZONE)
+    });
+  });
+
+  var blockedIds = Object.create(null), byPhone = Object.create(null), phones = [];
+  people.rows.forEach(function (r) {
+    var id = cellText_(people, r, 'person_id');
+    var active = cellText_(people, r, 'status').toLowerCase() === 'active';
+    if (id && !active) blockedIds[id] = true;
+    var phone = normalizePhone(String(people.get(r, 'phone_e164')));
+    if (!phone) return;
+    if (!byPhone[phone]) { byPhone[phone] = []; phones.push(phone); }
+    byPhone[phone].push({ row: r, id: id, active: active, test: isTestRow_(people, r) });
+  });
+
+  var plan = [];
+  phones.forEach(function (phone) {
+    if (onlyPhone && phone !== onlyPhone) return;
+    var rows = byPhone[phone];
+    // Any doubt about a number means no text: not active anywhere, a test row, or no id to record against.
+    if (!rows.every(function (x) { return x.active && !x.test && x.id && !blockedIds[x.id]; })) return;
+    var had = Object.create(null), sentThatDay = false;
+    rows.forEach(function (x) {
+      (history[x.id] || []).forEach(function (s) {
+        if (s.date === date) sentThatDay = true;
+        if (s.had) (had[s.key] = had[s.key] || Object.create(null))[s.kind] = true;
+      });
+    });
+    if (sentThatDay) return;
+    var first = rows[0].row;
+    var topics = splitList(people.get(first, 'topics')).map(function (t) { return t.toLowerCase(); });
+    plan.push({
+      phone: phone, personId: rows[0].id,
+      name: cellText_(people, first, 'first_name') + ' ' + cellText_(people, first, 'last_initial'),
+      choice: chooseText(topics, bills, texts, had)
+    });
+  });
+  return { entries: plan, sends: sends };
+}
+
+// Run by the hourly trigger.
+function hourlyTick() {
+  try {
+    sendDueTexts_();
+  } catch (err) {
+    addProblem_('hourlyTick', '', err);
+  }
+}
+
+function sendDueTexts_() {
+  var started = Date.now();
+  if (!sendWindowOpen_()) return;
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!readSettings_(ss).textsLive) return;
+  // Without this, everyone's text would be marked failed and lost.
+  if (!twilioKeys_()) {
+    withLock_(function () { reportOnce_('send', 'Texts are live but the Twilio details are missing, so nothing was sent.'); });
+    return;
+  }
+
+  var entries = planSends_(ss, austinNow_().date).entries;
+  var broken = entries.filter(function (e) { return e.choice && e.choice.wait === 'rule'; });
+  if (broken.length) {
+    withLock_(function () {
+      broken.forEach(function (e) {
+        reportOnce_('bill text', e.choice.billId + ' ' + e.choice.kind + ' does not send: ' + e.choice.problem + '.');
+      });
+    });
+  }
+
+  var due = entries.filter(function (e) { return e.choice && !e.choice.wait; });
+  var failures = 0;
+  for (var i = 0; i < due.length; i++) {
+    if (Date.now() - started >= SEND_BUDGET_MS) break;
+    var claim = withLock_(function () { return claimSend_(ss, due[i].phone); });
+    // A busy Sheet or a closed window: the next hour carries on.
+    if (claim && (claim.ok === false || claim.stop)) break;
+    if (!claim) continue;
+    // Sent without the lock, so sign-ups still get through.
+    var result = twilioSend_(claim.phone, claim.body);
+    finishSend_(ss, claim, result);
+    var failed = result.status.indexOf('error') === 0 && result.status !== STOPPED_STATUS;
+    failures = failed ? failures + 1 : 0;
+    // A broken account would otherwise use up everyone's text.
+    if (failures >= MAX_FAILURES_IN_A_ROW || result.http === 401) break;
+  }
+}
+
+// Call with the lock held. Writes the "sending" row before anything goes out, so a crash can never cause a second copy.
+function claimSend_(ss, phone) {
+  if (!sendWindowOpen_() || !readSettings_(ss).textsLive) return { stop: true };
+  var date = austinNow_().date;
+  var plan = planSends_(ss, date, phone);
+  var entry = plan.entries[0];
+  if (!entry || !entry.choice || entry.choice.wait) return null;
+  appendRows_(plan.sends, [{ person_id: entry.personId, bill_id: entry.choice.billId, kind: entry.choice.kind, status: 'sending', at: new Date() }]);
+  SpreadsheetApp.flush();
+  return { phone: entry.phone, personId: entry.personId, key: entry.choice.key, kind: entry.choice.kind, body: entry.choice.body };
+}
+
+function finishSend_(ss, claim, result) {
+  function record() {
+    var status = result.status === STOPPED_STATUS ? 'stopped' : result.status.indexOf('error') === 0 ? 'failed' : 'sent';
+    // The row is found again, since the tab may have been sorted meanwhile.
+    var sends = readTable_(ss, 'Sends', ['person_id', 'bill_id', 'kind', 'status']);
+    var mine = sends.rows.filter(function (r) {
+      return cellText_(sends, r, 'person_id') === claim.personId && billKey(sends.get(r, 'bill_id')) === claim.key &&
+        cellText_(sends, r, 'kind') === claim.kind && cellText_(sends, r, 'status') === 'sending';
+    });
+    if (mine.length) writeCells_(sends, mine[mine.length - 1].row, [{ status: status }]);
+    if (status === 'stopped') optOut_(ss, claim.phone, claim.personId);
+    recordText_(ss, claim.phone, claim.body, claim.personId, result);
+    return true;
+  }
+  // The text has already gone, so record it even if the lock cannot be had.
+  if (withLock_(record) !== true) record();
+}
+
+// Adds a Problems row unless the same one is still open.
+function reportOnce_(where, message) {
+  try {
+    var t = readTable_(SpreadsheetApp.getActiveSpreadsheet(), 'Problems', ['where', 'what_happened', 'fixed']);
+    var open = t.rows.some(function (r) {
+      return cellText_(t, r, 'where') === where && cellText_(t, r, 'what_happened') === message.slice(0, 300) && !cellText_(t, r, 'fixed');
+    });
+    if (!open) addProblem_(where, '', new Error(message), true);
+  } catch (ignored) {}
 }
 
 // ---------- sheet access ----------
@@ -617,6 +1160,8 @@ function readSettings_(ss) {
   return {
     textsLive: parseYes(map.texts_live),
     requireEmail: parseYes(map.require_email),
+    visitsOpen: parseYes(map.visits_open),
+    siteUrl: String(map.site_url || '').trim() || DEFAULT_SITE_URL,
     calendarId: String(map.calendar_id || '').trim(),
     helpEmail: String(map.help_email || '').trim()
   };
@@ -719,8 +1264,12 @@ function addProblem_(where, personId, err, alreadySafe) {
 // ---------- menu and setup ----------
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('Capitol visits')
+  SpreadsheetApp.getUi().createMenu('AI Policy')
     .addItem('Finish setup', 'menuFinishSetup')
+    .addItem('Add bills to review', 'menuAddBills')
+    .addItem('Approve the bill on this row', 'menuApproveBill')
+    .addItem('Text me the message on this row', 'menuTextMe')
+    .addItem('Show what sends next', 'menuShowNext')
     .addItem('Send me a test sign-up', 'menuTestSignup')
     .addItem('Remove test sign-ups', 'menuRemoveTests')
     .addToUi();
@@ -749,26 +1298,26 @@ function setupLocked_() {
   }
 
   var visits = readTable_(ss, 'Visits', ['visit_id', 'date']);
-  if (!visits.rows.length) appendRows_(visits, seedVisits());
+  if (!visits.rows.length && readSettings_(ss).visitsOpen) appendRows_(visits, seedVisits());
 
   var ready = ['All tabs and columns are in place.'];
   var missing = [];
+  var now = readSettings_(ss);
   try {
-    setupCalendar_(ss);
-    ready.push('The "' + CALENDAR_NAME + '" calendar is connected.');
+    if (setupTrigger_()) ready.push('The hourly send check was turned on.');
+    else ready.push('The hourly send check is on.');
   } catch (err) {
     addProblem_('setup', '', err);
-    missing.push('The calendar could not be created. See the Problems tab.');
+    missing.push('The hourly send check could not be turned on, so no bill texts will go out. See the Problems tab.');
   }
 
-  var now = readSettings_(ss);
-  var all = readVisits_(ss);
-  var today = today_();
-  var open = all.filter(function (v) { return isOpen_(v, today); });
-  if (open.length) ready.push(open.length + ' visit dates are open.');
-  else missing.push('No visit dates are open.');
-  var noPlace = open.filter(function (v) { return !v.meetingPoint; }).length;
-  if (noPlace) missing.push('Meeting point is blank for ' + noPlace + ' open dates.');
+  var bills = readBills_(ss).list;
+  var approved = bills.filter(function (b) { return b.approved; }).length;
+  var held = bills.filter(function (b) { return b.approval === 'hold'; }).length;
+  ready.push('Bills approved: ' + approved + '. Waiting for review: ' + (bills.length - approved - held) + '.' + (held ? ' On hold: ' + held + '.' : ''));
+
+  if (now.visitsOpen) setupVisits_(ss, ready, missing);
+  else ready.push('Capitol visit sign-up is closed (visits_open is no).');
   if (!now.helpEmail) missing.push('help_email is blank on the Settings tab.');
   var props = PropertiesService.getScriptProperties();
   var noTwilio = ['TWILIO_SID', 'TWILIO_TOKEN', 'TWILIO_FROM'].filter(function (k) { return !props.getProperty(k); });
@@ -777,6 +1326,31 @@ function setupLocked_() {
   ready.push(now.textsLive ? 'Texts are live.' : 'Texts are off. Confirmations go by email.');
 
   return 'Ready:\n- ' + ready.join('\n- ') + '\n\nStill missing:\n- ' + (missing.length ? missing.join('\n- ') : 'Nothing.');
+}
+
+// Returns true when it had to create the trigger.
+function setupTrigger_() {
+  var there = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'hourlyTick'; });
+  if (there) return false;
+  ScriptApp.newTrigger('hourlyTick').timeBased().everyHours(1).create();
+  return true;
+}
+
+function setupVisits_(ss, ready, missing) {
+  try {
+    setupCalendar_(ss);
+    ready.push('The "' + CALENDAR_NAME + '" calendar is connected.');
+  } catch (err) {
+    addProblem_('setup', '', err);
+    missing.push('The calendar could not be connected. If the script is not allowed to use it, add ' +
+      '"https://www.googleapis.com/auth/calendar" to oauthScopes in appsscript.json, then run Finish setup again. See the Problems tab.');
+  }
+  var today = today_();
+  var open = readVisits_(ss).filter(function (v) { return isOpen_(v, today); });
+  if (open.length) ready.push(open.length + ' visit dates are open.');
+  else missing.push('No visit dates are open.');
+  var noPlace = open.filter(function (v) { return !v.meetingPoint; }).length;
+  if (noPlace) missing.push('Meeting point is blank for ' + noPlace + ' open dates.');
 }
 
 function setupTab_(ss, tab) {
@@ -839,24 +1413,211 @@ function menuTestSignup() {
       return samePhone_(people.get(r, 'phone_e164'), TEST_PHONE) && !isTestRow_(people, r);
     });
     if (real) return { message: 'A real person on the People tab has the test number, so no test was made.' };
-    var open = listVisits_().visits;
-    if (!open.length) return { message: 'No visit dates are open, so there is nothing to sign up for.' };
+    var settings = readSettings_(ss);
+    var open = settings.visitsOpen ? listVisits_().visits : [];
+    if (settings.visitsOpen && !open.length) return { message: 'No visit dates are open, so there is nothing to sign up for.' };
     var checked = validateSignup({
       requestId: Utilities.getUuid(), firstName: 'Test', lastInitial: 'T', phone: TEST_PHONE, email: email,
-      topics: [TOPICS[0].id], speakMode: 'either', visitIds: [open[0].id],
+      topics: [TOPICS[0].id], speakMode: 'either', visitIds: open.length ? [open[0].id] : [],
       consent: true, consentVersion: CONSENT_VERSION
-    }, false);
+    }, false, settings.visitsOpen);
     if (checked.error) return { message: 'The test could not run: ' + checked.error.error + '.' };
-    return { answer: saveSignup_(ss, readSettings_(ss), checked.value, true), date: open[0].date };
+    return { answer: saveSignup_(ss, settings, checked.value, true), date: open.length ? open[0].date : '' };
   });
   if (result.message) return ui.alert(result.message);
   if (!result.answer) return ui.alert('The Sheet is busy. Try again in a minute.');
   if (!result.answer.ok) return ui.alert('The test did not save: ' + result.answer.error + '.');
-  ui.alert('Test sign-up saved for ' + shortDate(result.date) + '.\n\nLook for:\n' +
-    '- A row on People (source test), Consent and Roster.\n' +
-    (email ? '- A confirmation email and a calendar invite at your own address. A repeat test sends no new invite.\n' : '- Your email could not be read, so no email or invite was sent.\n') +
+  var mailLine = !email ? '- Your email could not be read, so no email was sent.\n'
+    : result.date ? '- A confirmation email and a calendar invite at your own address. A repeat test sends no new invite.\n'
+      : '- A confirmation email at your own address.\n';
+  ui.alert('Test sign-up saved' + (result.date ? ' for ' + shortDate(result.date) : '') + '.\n\nLook for:\n' +
+    '- A row on People (source test) and Consent' + (result.date ? ', and Roster' : '') + '.\n' +
+    mailLine +
     '- Nothing new on the Problems tab.\n- No text is sent to the made-up test number.\n\n' +
     'When you are done, choose Remove test sign-ups.');
+}
+
+// ---------- bill menu ----------
+
+function menuAddBills() {
+  var message = typeof BILL_SEED === 'undefined' || !BILL_SEED.length
+    ? 'There are no bills to add. Paste the newest Bills.gs into the script first.'
+    : withLock_(function () { return addBills_(BILL_SEED); });
+  SpreadsheetApp.getUi().alert(typeof message === 'string' ? message : 'The Sheet is busy. Try again in a minute.');
+}
+
+// Call with the lock held. Approved words are replaced only by a newer text_version.
+function addBills_(seed) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var added = 0, replaced = 0, kept = 0;
+  seed.forEach(function (bill) {
+    var bills = readBills_(ss);
+    var old = bills.byKey[billKey(bill.bill_id)];
+    var replace = Boolean(old) && newerVersion(bill.text_version, old.version);
+    // Texts are written before the bill row, so a run that stops halfway is finished by the next one.
+    putTexts_(ss, bill, replace || !old);
+    var row = {
+      bill_id: bill.bill_id, topic: bill.topics.join(', '), priority: bill.priority, title_plain: bill.title_plain,
+      summary_plain: bill.summary_plain, who_it_affects_plain: bill.who_it_affects_plain, author_plain: bill.author_plain,
+      status_plain: bill.status_plain, bill_url: bill.bill_url, history_url: bill.history_url,
+      text_version: String(bill.text_version)
+    };
+    if (!old) {
+      row.approval = 'needs review';
+      appendRows_(bills.table, [row]);
+      added++;
+    } else if (replace) {
+      delete row.bill_id;
+      old.rows.forEach(function (r) {
+        writeCells_(bills.table, r.row, [{ approval: 'needs review', approved_at: '' }]);
+        writeCells_(bills.table, r.row, [row]);
+      });
+      replaced++;
+    } else {
+      old.rows.forEach(function (r) { writeCells_(bills.table, r.row, [{ priority: bill.priority }]); });
+      kept++;
+    }
+  });
+  forgetBills_();
+  return 'Added ' + added + ' new bill(s). Updated words on ' + replaced + '. Left ' + kept + ' as they were, apart from priority.\n\n' +
+    'New and updated bills need review. Open the Bills tab, click a row, then choose Approve the bill on this row.';
+}
+
+function putTexts_(ss, bill, replace) {
+  TEXT_KINDS.forEach(function (kind) {
+    var texts = readTexts_(ss);
+    var old = texts.map[billKey(bill.bill_id) + '|' + kind];
+    if (old && !replace) return;
+    var t = bill.texts[kind];
+    var words = { body: t.body, source_url: t.source_url, source_excerpt: t.source_excerpt };
+    if (!old) {
+      words.bill_id = bill.bill_id;
+      words.kind = kind;
+      words.approval = 'needs review';
+      appendRows_(texts.table, [words]);
+      return;
+    }
+    old.rows.forEach(function (r) {
+      // Unapprove first, so new words are never live under an old approval.
+      writeCells_(texts.table, r.row, [{ approval: 'needs review', approved_at: '' }]);
+      writeCells_(texts.table, r.row, [words]);
+    });
+  });
+}
+
+// The row the owner clicked, if it is on one of the named tabs.
+function activeRow_(ss, names) {
+  var range = SpreadsheetApp.getActiveRange();
+  var name = range ? range.getSheet().getName() : '';
+  if (names.indexOf(name) === -1) return null;
+  var table = readTable_(ss, name, ['bill_id']);
+  var row = table.rows.filter(function (r) { return r.row === range.getRow(); })[0];
+  return row && cellText_(table, row, 'bill_id') ? { table: table, row: row } : null;
+}
+
+// Everything the owner is asked to approve, and what stands in the way.
+function reviewBill_(ss, key) {
+  var bills = readBills_(ss);
+  var texts = readTexts_(ss);
+  var bill = bills.byKey[key];
+  if (!bill) return { bill: null, wrong: ['There is no row for this bill on the Bills tab.'] };
+  var wrong = [];
+  if (bill.rows.length > 1) wrong.push('It has more than one row on Bills.');
+  if (!goodTopics_(bill.topics)) wrong.push('The topic column must hold one or two app topic ids, separated by a comma.');
+  if (!BILL_ID_PATTERN.test(billIdText(bill.id))) wrong.push('bill_id must look like HB 605.');
+  if (bill.priority === 999999) wrong.push('The priority must be a whole number from 1.');
+  if (!isCapitolUrl(bill.url)) wrong.push('bill_url must start with https://capitol.texas.gov/');
+  var lines = [bill.id + ' (' + bill.topics.join(', ') + ', priority ' + bill.priority + ')', bill.title, '', 'What it does: ' + bill.summary,
+    'Who it affects: ' + bill.affects, 'Who wrote it: ' + bill.author, 'Where it is: ' + bill.status,
+    'Bill: ' + bill.url, 'History: ' + bill.historyUrl];
+  TEXT_KINDS.forEach(function (kind) {
+    var t = texts.map[key + '|' + kind];
+    var problem = textProblem(t, bill.url);
+    if (problem) wrong.push('The ' + kind + ' text: ' + problem + '.');
+    if (t) lines.push('', 'Text, ' + kind + ':', t.body, 'Source: ' + t.sourceUrl, 'Excerpt: ' + t.sourceExcerpt);
+  });
+  return { bill: bill, bills: bills, texts: texts, wrong: wrong, words: lines.join('\n') };
+}
+
+function menuApproveBill() {
+  var ui = SpreadsheetApp.getUi();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var here = activeRow_(ss, ['Bills', 'BillTexts']);
+  if (!here) return ui.alert('Click a bill on the Bills or BillTexts tab first.');
+  var key = billKey(here.table.get(here.row, 'bill_id'));
+  var shown = reviewBill_(ss, key);
+  if (shown.wrong.length) return ui.alert('This bill cannot be approved yet:\n- ' + shown.wrong.join('\n- '));
+  var choice = ui.alert('Are you sure you want to approve this bill and its three texts?', shown.words, ui.ButtonSet.YES_NO);
+  if (choice !== ui.Button.YES) return ui.alert('Nothing was approved.');
+  var message = withLock_(function () {
+    var current = reviewBill_(ss, key);
+    if (current.wrong.length || current.words !== shown.words) {
+      return 'The words changed while you were reading, so nothing was approved. Try again.';
+    }
+    var approval = { approval: 'approved', approved_at: new Date() };
+    TEXT_KINDS.forEach(function (kind) {
+      writeCells_(current.texts.table, current.texts.map[key + '|' + kind].rows[0].row, [approval]);
+    });
+    writeCells_(current.bills.table, current.bill.rows[0].row, [approval]);
+    forgetBills_();
+    return 'Approved ' + current.bill.id + '.';
+  });
+  ui.alert(typeof message === 'string' ? message : 'The Sheet is busy. Try again in a minute.');
+}
+
+// A preview for the owner. It never touches People or Sends.
+function menuTextMe() {
+  var ui = SpreadsheetApp.getUi();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var here = activeRow_(ss, ['BillTexts']);
+  var body = here ? cellText_(here.table, here.row, 'body') : '';
+  if (!body) return ui.alert('Click a message on the BillTexts tab first.');
+  if (!twilioKeys_()) return ui.alert('The Twilio details are not saved in Script Properties yet, so no text can be sent.');
+  var reply = ui.prompt('Text me this message', body + '\n\nWhat mobile number should it go to?', ui.ButtonSet.OK_CANCEL);
+  if (reply.getSelectedButton() !== ui.Button.OK) return;
+  var phone = normalizePhone(reply.getResponseText());
+  if (!phone) return ui.alert('That does not look like a US mobile number. Nothing was sent.');
+  var people = readTable_(ss, 'People', ['phone_e164', 'status']);
+  var stopped = people.rows.some(function (r) {
+    return samePhone_(people.get(r, 'phone_e164'), phone) && cellText_(people, r, 'status').toLowerCase() === 'opted_out';
+  });
+  if (stopped) return ui.alert('That number has opted out, so nothing was sent.');
+  var result = twilioSend_(phone, body);
+  withLock_(function () { recordText_(ss, phone, body, '', result); });
+  ui.alert(result.status.indexOf('error') === 0 ? 'The text did not send (' + result.status + ').' : 'Sent. Check your phone.');
+}
+
+function menuShowNext() {
+  SpreadsheetApp.getUi().alert(showNext_(SpreadsheetApp.getActiveSpreadsheet()));
+}
+
+function showNext_(ss) {
+  var now = austinNow_();
+  var date = nextSendDate(now.date, now.hour);
+  var sending = Object.create(null), waiting = Object.create(null), done = 0;
+  planSends_(ss, date).entries.forEach(function (e) {
+    var c = e.choice;
+    if (!c) { done++; return; }
+    var label = c.billId + ' ' + c.kind;
+    if (!c.wait) sending[label] = (sending[label] || 0) + 1;
+    else {
+      if (c.wait === 'rule') label += ' (' + c.problem + ')';
+      (waiting[label] = waiting[label] || []).push(e.name);
+    }
+  });
+  var lines = ['Next send day: ' + shortDate(date) + ', from 10 AM Austin time.'];
+  if (!readSettings_(ss).textsLive) lines.push('Texts are off (texts_live is no), so nothing will send.');
+  lines.push('', 'Ready to send:');
+  Object.keys(sending).sort().forEach(function (k) { lines.push('- ' + k + ': ' + sending[k]); });
+  if (!Object.keys(sending).length) lines.push('- Nothing.');
+  lines.push('', 'Waiting on approval or a fix:');
+  Object.keys(waiting).sort().forEach(function (k) {
+    var names = waiting[k];
+    lines.push('- ' + k + ': ' + names.length + ' (' + names.slice(0, 10).join(', ') + (names.length > 10 ? ' and more' : '') + ')');
+  });
+  if (!Object.keys(waiting).length) lines.push('- Nobody.');
+  if (done) lines.push('', 'People with no new bill in their topics: ' + done);
+  return lines.join('\n');
 }
 
 function isTestRow_(table, r) {
@@ -901,7 +1662,7 @@ function removeTests_() {
   });
   deleteRows_(roster, rosterRows);
 
-  ['Consent', 'Problems'].forEach(function (name) {
+  ['Consent', 'Problems', 'Sends'].forEach(function (name) {
     var t = readTable_(ss, name, ['person_id']);
     deleteRows_(t, t.rows.filter(function (r) { return isTestId(String(t.get(r, 'person_id'))); }));
   });

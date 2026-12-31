@@ -1,49 +1,59 @@
-# Capitol visits
+# AI Policy
 
-The sign-up for people who want to go to the Texas Capitol with Intentional Data Collective and talk with legislators about AI.
+A free AI policy education app. It helps people learn the AI bills in front of Texas lawmakers, in plain words. From Intentional Data Collective.
 
-- `site/` is the app people see, served by GitHub Pages at capitol.intentionaldata.org. People can use it from the link or put it on their phone from there. No app store is involved.
-- `backend/dist/Code.gs` is the code that lives inside the Google Sheet. It saves sign-ups and sends calendar invites.
+People can read the bills without signing up. If they sign up, they get three short texts a week about the bills in their topics. Visits to the Capitol are an optional extra that opens in March 2027, once the bill list is final. The finished visit sign-up is saved in this repo under the tag `visits-version`.
+
+- `site/` is the app people see, served by GitHub Pages at aipolicy.intentionaldata.org. People use it from the link, or put it on their phone from there. No app store is involved.
+- `backend/dist/Code.gs` is the code that lives inside the Google Sheet. It saves sign-ups and sends the texts.
+- `backend/bills/bills.json` holds the bills to load. `backend/dist/Bills.gs` is made from it.
+- `docs/education-first.md` is the plan this version follows. `SPEC.md` is the older plan for visits.
 - `docs/texting-application.md` has the answers for the texting registration.
-- `design/` holds the approved screens. `SPEC.md` is the build contract.
 
-No one's name, number or email is ever kept in this repo. They live only in the Google Sheet.
+No one's name, number or email is ever kept in this repo. They live only in the Google Sheet and Twilio.
 
 ## Set up the Sheet (once, about 10 minutes)
 
-Do this signed in to the Google account that should send the calendar invites (Get Intentional Data).
+Do this signed in to the Get Intentional Data account, in the Sheet named "App Sign Up".
 
-1. Make a new Google Sheet and name it "Capitol visits".
-2. Choose Extensions, then Apps Script. Delete what is there and paste in everything from `backend/dist/Code.gs`.
+1. Choose Extensions, then Apps Script. Delete what is there and paste in everything from `backend/dist/Code.gs`.
+2. Add a second script file named Bills and paste in `backend/dist/Bills.gs`.
 3. Open Project Settings (the gear), check "Show appsscript.json manifest file in editor", then paste in `backend/appsscript.json`. Save.
-4. Go back to the Sheet and reload it. A "Capitol visits" menu appears after a few seconds. Choose "Finish setup" and approve the permissions Google asks for.
-5. In the Visits tab, check the dates and times, and fill in the meeting point when you know it.
+4. Still in Project Settings, under Script Properties, add TWILIO_SID, TWILIO_TOKEN and TWILIO_FROM (the phone number, like +15125550100). Type these in yourself. Never put them in the Sheet, in this repo or in a chat.
+5. Go back to the Sheet and reload it. A "AI Policy" menu appears after a few seconds. Choose "Finish setup" and approve the permissions Google asks for.
 6. In Apps Script, choose Deploy, New deployment, Web app. Execute as: Me. Who has access: Anyone. Copy the address that ends in `/exec`.
-7. Put that address in `site/config.js` as ENDPOINT.
-8. In the Sheet, choose "Send me a test sign-up" and check that the invite arrives. Then choose "Remove test sign-ups".
+7. Put that address in `site/config.js` as ENDPOINT, and the contact email as CONTACT_EMAIL.
 
-## Put the page online (once)
+## Put the app online (once)
 
-1. In the GitHub repo: Settings, Pages, Source: GitHub Actions.
-2. In Squarespace, where intentionaldata.org's settings live: add a CNAME record, host `capitol`, pointing to `dominiquecharlie.github.io`.
-3. Back in Settings, Pages: check that the custom domain is capitol.intentionaldata.org, and turn on Enforce HTTPS once it is offered.
+1. Make this repo public (Settings, General, Danger Zone). GitHub only serves free websites from public repos. Nothing private is in it.
+2. Settings, Pages, Source: GitHub Actions.
+3. In Squarespace, where intentionaldata.org's settings live: add a CNAME record, host `aipolicy`, pointing to `idcollective.github.io`.
+4. Back in Settings, Pages: check that the custom domain is aipolicy.intentionaldata.org, and turn on Enforce HTTPS once it is offered.
 
-## Day to day
+## The bills and their texts
 
-- Close a date: set its status to `closed` in the Visits tab.
-- Limit a date: put a number in `seat_limit`. Blank means no limit.
-- Turn texting on: set `texts_live` to `yes` in the Settings tab, only after the texting registration is approved.
-- Something went wrong: look in the Problems tab.
+1. In the Sheet's menu, choose "Add bills to review".
+2. Read a bill on the Bills tab and its three texts on the BillTexts tab. Change any words you like.
+3. Click the bill's row and choose "Approve the bill on this row". It shows in the app within five minutes.
+4. Choose "Text me the message on this row" to see one on your own phone.
+5. When you are ready for real texts, set `texts_live` to `yes` on the Settings tab.
+
+Texts go out Mondays, Wednesdays and Fridays from 10am. Nothing you have not approved is ever sent. "Show what sends next" tells you what is lined up and what is waiting on you. To stop everything, set `texts_live` to `no`.
+
+People stop their texts by replying STOP. Twilio handles that by itself. Other replies are not read yet.
+
+Something went wrong: look in the Problems tab.
 
 ## How the app gets onto a phone
 
 - Android: the "Put this app on my phone" button opens the phone's own install prompt, or shows the steps.
 - iPhone: Apple has no install button for this, so the app shows the three steps.
-- The app opens on the person's upcoming dates. Only dates are saved on the phone, never a name, number or email.
-- It opens without a signal. Signing up still needs one.
+- It opens on the bills, with the person's own topics first. Only topics are saved on the phone, never a name, number or email.
+- The bills can be read without a signal. Signing up still needs one.
 - When a file is added to `site/`, add it to the list in `site/sw.js` too. `test/install-check.py` fails if one is missing.
 
-Try these on a real iPhone and a real Android phone before sharing the link: install after signing up and check that the icon opens on the dates, turn on airplane mode and open it again, and tap "Add these dates to my calendar" from inside the installed app.
+Try these on a real iPhone and a real Android phone before sharing the link: install after signing up and check that the icon opens on your topics, then turn on airplane mode and open a bill.
 
 ## Test it
 

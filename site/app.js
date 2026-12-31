@@ -4,12 +4,14 @@
 
   const cfg = window.CAPITOL || {};
   document.querySelectorAll('[data-contact]').forEach((el) => { el.textContent = cfg.CONTACT_EMAIL; });
+  document.querySelectorAll('[data-consent]').forEach((el) => { el.textContent = cfg.CONSENT_TEXT; });
   if (!document.getElementById('app')) return;
 
-  const STEPS = ['start', 'support', 'topics', 'speak', 'dates', 'how', 'you', 'in', 'mine'];
+  const STEPS = ['start', 'support', 'topics', 'how', 'you', 'in', 'bills', 'bill'];
   const STORE = 'capitol-answers';
   const TIMEOUT_MS = 20000;
-  const MINE = 'capitol-my-dates';
+  const MINE = 'capitol-my-topics';
+  const SAVED_BILLS = 'capitol-bills';
   const AGENT = navigator.userAgent;
   const IPHONE = /iPhone|iPad|iPod/.test(AGENT) || (/Macintosh/.test(AGENT) && navigator.maxTouchPoints > 1);
   const ANDROID = /Android/.test(AGENT);
@@ -31,11 +33,6 @@
     ['M4 20 C 5 2, 35 2, 36 20 Z M20 20 V32 C 20 37, 13 37, 13 32', 'M13 20 C 13 14, 16 10, 20 7 M27 20 C 27 14, 24 10, 20 7'],
     ['M6 17 A 11 11 0 1 0 28 17 A 11 11 0 1 0 6 17 M25 25 L36 36', 'M12 17 L16 21 L22 13']
   ];
-  const WAYS = [
-    ['hearing', 'Speak at a committee hearing', 'Testify or register your position when a bill you care about is heard'],
-    ['office', 'Talk with legislators in their offices', 'A smaller conversation with them or their staff'],
-    ['either', 'Either works', "We'll send you both"]
-  ];
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const TRY_AGAIN = "That didn't go through. Your answers are still here, so please try again.";
@@ -45,9 +42,6 @@
     phone: "That number doesn't look right. Use a 10-digit US mobile number.",
     email: "That email doesn't look right. Please check it.",
     topics: 'Please pick 1 to 3 topics.',
-    speak_mode: 'Please pick how you want to speak up.',
-    dates: 'Please pick your dates again.',
-    dates_full: 'Those dates just filled up. Please pick another.',
     consent: 'Please check the box so we can text you.',
     busy: TRY_AGAIN,
     server: TRY_AGAIN,
@@ -55,19 +49,20 @@
     network: TRY_AGAIN
   };
   const FIELD_INPUTS = { first_name: 'first', last_initial: 'last', phone: 'phone', email: 'email', consent: 'ok' };
-  const STEP_ERRORS = { topics: ['topics', 'topics'], speak_mode: ['speak', 'speak'], dates: ['dates', 'dates'], dates_full: ['dates', 'dates'] };
+  const STEP_ERRORS = { topics: ['topics', 'topics'] };
 
   const $ = (id) => document.getElementById(id);
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const answers = loadAnswers();
-  const visitsState = { status: 'loading', list: [] };
+  const billsState = { status: 'loading', list: savedBills() };
   let textsLive = false;
   let requireEmail = false;
   let result = null;
   let attempt = null;
   let sending = false;
   let currentStep = null;
+  let currentBill = null;
   let flapTimer = null;
   let installPrompt = null;
 
@@ -91,119 +86,92 @@
     return svg('path', { d: d, fill: 'none', stroke: color, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
   }
 
-  // ---------- storage (topics, how to speak up and dates only) ----------
+  // ---------- storage (topics only) ----------
+
+  function knownTopics(list) {
+    const known = (cfg.TOPICS || []).map((t) => t.id);
+    return Array.isArray(list) ? list.filter((id, i) => known.includes(id) && list.indexOf(id) === i).slice(0, 3) : [];
+  }
+
+  function read(store, name) {
+    try { return JSON.parse(window[store].getItem(name)); } catch (e) { return null; /* storage may be blocked */ }
+  }
+
+  function keep(store, name, data) {
+    try { window[store].setItem(name, JSON.stringify(data)); } catch (e) { /* ignore */ }
+  }
 
   function loadAnswers() {
-    const fresh = { topics: [], speakMode: '', visitIds: [] };
-    try {
-      const saved = JSON.parse(window.sessionStorage.getItem(STORE)) || {};
-      const known = (cfg.TOPICS || []).map((t) => t.id);
-      if (Array.isArray(saved.topics)) fresh.topics = saved.topics.filter((id) => known.includes(id)).slice(0, 3);
-      if (['hearing', 'office', 'either'].includes(saved.speakMode)) fresh.speakMode = saved.speakMode;
-      if (Array.isArray(saved.visitIds)) fresh.visitIds = saved.visitIds.filter((id) => typeof id === 'string');
-    } catch (e) { /* storage may be blocked */ }
-    return fresh;
+    return { topics: knownTopics((read('sessionStorage', STORE) || {}).topics) };
   }
 
   function saveAnswers() {
-    try { window.sessionStorage.setItem(STORE, JSON.stringify(answers)); } catch (e) { /* ignore */ }
+    keep('sessionStorage', STORE, answers);
   }
 
   function clearAnswers() {
     answers.topics = [];
-    answers.speakMode = '';
-    answers.visitIds = [];
     try { window.sessionStorage.removeItem(STORE); } catch (e) { /* ignore */ }
   }
 
-  // ---------- my dates (dates only, never who the person is) ----------
-
-  function today() {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  // The topics someone signed up for, so the app can put their bills first. Never who the person is.
+  function myTopics() {
+    return knownTopics(read('localStorage', MINE));
   }
 
-  function visitFromDate(date) {
-    const friday = parseDate(date).getUTCDay() === 5;
-    return { id: date, date: date, type: friday ? 'friday_followup' : 'tuesday_visit' };
+  // On iPhone the home screen app cannot see what Safari saved, so the address it opens carries the topics.
+  function billsHash() {
+    const mine = myTopics();
+    return '#bills' + (IPHONE && mine.length ? '/' + mine.join('.') : '');
   }
 
-  function myDates() {
-    let list = [];
-    try { list = JSON.parse(window.localStorage.getItem(MINE)) || []; } catch (e) { /* storage may be blocked */ }
-    if (!Array.isArray(list)) return [];
-    const now = today();
-    return list.filter((v) => isVisit(v) && v.date >= now).sort((a, b) => a.date.localeCompare(b.date));
-  }
-
-  function keepDates(dates) {
-    const byId = new Map(myDates().map((v) => [v.id, v]));
-    dates.forEach((v) => byId.set(v.id, { id: v.id, date: v.date, type: v.type, start: v.start, end: v.end }));
-    try { window.localStorage.setItem(MINE, JSON.stringify(Array.from(byId.values()))); } catch (e) { /* ignore */ }
-    paintMineLink();
-  }
-
-  // On iPhone the home screen app cannot see what Safari saved, so the address it opens carries the dates.
-  function mineHash() {
-    const dates = myDates().map((v) => v.date);
-    return '#mine' + (IPHONE && dates.length ? '/' + dates.join('.') : '');
-  }
-
-  function takeDatesFromAddress(asked) {
-    if (!asked.startsWith('mine/') || myDates().length) return;
-    const dates = asked.slice(5).split('.').filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && parseDate(d).toISOString().slice(0, 10) === d);
-    keepDates(dates.slice(0, 40).map(visitFromDate));
-  }
-
-  // The Sheet may have moved a time since these were saved.
-  function refreshMyDates() {
-    const mine = myDates().map((v) => v.id);
-    const fresh = visitsState.list.filter((v) => mine.includes(v.id));
-    if (!fresh.length) return;
-    keepDates(fresh);
-    if (currentStep === 'mine') paintNext();
-  }
-
-  function paintMineLink() {
-    $('see-mine').hidden = !myDates().length;
+  function takeTopicsFromAddress(asked) {
+    if (!asked.startsWith('bills/') || myTopics().length) return;
+    const topics = knownTopics(asked.slice(6).split('.'));
+    if (topics.length) keep('localStorage', MINE, topics);
   }
 
   // ---------- steps and history ----------
 
   function firstMissing(step) {
-    if (step === 'in') return result ? 'in' : myDates().length ? 'mine' : firstMissing('you') || 'you';
-    if (step === 'mine') return myDates().length ? null : 'start';
-    const at = STEPS.indexOf(step);
-    if (at > STEPS.indexOf('topics') && !answers.topics.length) return 'topics';
-    if (at > STEPS.indexOf('speak') && !answers.speakMode) return 'speak';
-    if (at > STEPS.indexOf('dates') && !answers.visitIds.length) return 'dates';
+    if (step === 'in') return result ? null : myTopics().length ? 'bills' : 'start';
+    if (step === 'you' && !answers.topics.length) return 'topics';
     return null;
   }
 
   function route(moveFocus) {
     const asked = window.location.hash.slice(1);
-    takeDatesFromAddress(asked);
-    const opened = installed() && !asked && !currentStep ? 'mine' : 'start';
-    const wanted = STEPS.includes(asked) ? asked : asked.startsWith('mine/') ? 'mine' : opened;
+    const name = asked.split('/')[0];
+    takeTopicsFromAddress(asked);
+    const wanted = STEPS.includes(name) ? name : installed() && !asked ? 'bills' : 'start';
     const step = firstMissing(wanted) || wanted;
-    const hash = step === 'mine' ? mineHash() : '#' + step;
-    if (hash !== window.location.hash && (asked || step === 'mine')) window.history.replaceState(null, '', hash);
-    if (step !== currentStep) show(step, moveFocus);
+    const billId = step === 'bill' ? asked.slice(5) : null;
+    const hash = step === 'bills' ? billsHash() : step === 'bill' ? '#' + asked : '#' + step;
+    if (hash !== window.location.hash && (asked || step === 'bills')) window.history.replaceState(null, '', hash);
+    if (step !== currentStep || billId !== currentBill) show(step, billId, moveFocus);
   }
 
-  function show(step, moveFocus) {
+  function show(step, billId, moveFocus) {
     currentStep = step;
+    currentBill = billId;
     STEPS.forEach((name) => { $('step-' + name).hidden = name !== step; });
     window.scrollTo(0, 0);
     if (step === 'in') renderDone();
-    if (step === 'mine') renderMine();
+    if (step === 'bills') renderBills();
+    if (step === 'bill') renderBill();
     if (moveFocus) $('step-' + step).querySelector('h1').focus({ preventScroll: true });
   }
 
   function go(step) {
-    window.location.hash = step;
+    window.location.hash = step === 'bills' ? billsHash().slice(1) : step;
   }
 
   // ---------- topics ----------
+
+  function topicIcon(i) {
+    return svg('svg', { class: 'icon', viewBox: '0 0 40 40', 'aria-hidden': 'true' },
+      [stroke(ICONS[i][0], '#1E4A20', 3), stroke(ICONS[i][1], '#E87722', 3)]);
+  }
 
   function buildTopics() {
     cfg.TOPICS.forEach((topic, i) => {
@@ -211,9 +179,7 @@
       button.type = 'button';
       button.dataset.id = topic.id;
       button.style.animationDelay = (i * 0.04) + 's';
-      const icon = svg('svg', { class: 'icon', viewBox: '0 0 40 40', 'aria-hidden': 'true' },
-        [stroke(ICONS[i][0], '#1E4A20', 3), stroke(ICONS[i][1], '#E87722', 3)]);
-      button.append(icon, el('span', '', topic.label));
+      button.append(topicIcon(i), el('span', '', topic.label));
       button.addEventListener('click', () => pickTopic(topic));
       $('topics').appendChild(button);
     });
@@ -254,130 +220,6 @@
     $('next-topics').textContent = any ? 'Next' : 'Pick at least one';
   }
 
-  // ---------- how to speak up ----------
-
-  function buildWays() {
-    WAYS.forEach(([id, label, line]) => {
-      const button = el('button', 'way');
-      button.type = 'button';
-      button.dataset.id = id;
-      const circle = stroke('M21 4 C 9 3, 3 12, 4 21 C 5 32, 14 37, 23 35 C 33 33, 38 24, 35 14 C 32 6, 24 3, 15 6', '#1E4A20', 3);
-      circle.setAttribute('fill', '#FFFFFF');
-      button.append(
-        svg('svg', { class: 'dot', width: 40, height: 40, viewBox: '0 0 40 40', 'aria-hidden': 'true' }, [circle]),
-        el('span', 'label', label), el('span', 'line', line));
-      button.addEventListener('click', () => {
-        answers.speakMode = id;
-        $('err-speak').textContent = '';
-        saveAnswers();
-        paintWays();
-      });
-      $('ways').appendChild(button);
-    });
-    paintWays();
-  }
-
-  function paintWays() {
-    $('ways').querySelectorAll('.way').forEach((button) => {
-      const on = answers.speakMode === button.dataset.id;
-      button.setAttribute('aria-pressed', String(on));
-      const check = button.querySelector('.check');
-      if (on && !check) {
-        button.appendChild(svg('svg', { class: 'check', width: 52, height: 48, viewBox: '0 0 52 48', 'aria-hidden': 'true' },
-          [stroke('M10 28 L21 39 L47 6', '#E87722', 7)]));
-      }
-      if (!on && check) check.remove();
-    });
-    $('next-speak').disabled = !answers.speakMode;
-  }
-
-  // ---------- dates ----------
-
-  function parseDate(text) {
-    const [y, m, d] = String(text).split('-').map(Number);
-    return new Date(Date.UTC(y, m - 1, d));
-  }
-
-  function longDate(text) {
-    const date = parseDate(text);
-    if (Number.isNaN(date.getTime())) return String(text);
-    return DAYS[date.getUTCDay()] + ' ' + MONTHS[date.getUTCMonth()] + ' ' + date.getUTCDate();
-  }
-
-  function weekKey(text) {
-    const date = parseDate(text);
-    date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
-    return date.toISOString().slice(0, 10);
-  }
-
-  function groupWeeks(list) {
-    const weeks = new Map();
-    list.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach((visit) => {
-      const key = weekKey(visit.date);
-      if (!weeks.has(key)) weeks.set(key, { first: visit.date, tue: null, fri: null });
-      weeks.get(key)[visit.type === 'friday_followup' ? 'fri' : 'tue'] = visit;
-    });
-    return Array.from(weeks.values());
-  }
-
-  function dayButton(visit) {
-    if (!visit) return el('span');
-    const button = el('button', 'day', String(parseDate(visit.date).getUTCDate()));
-    button.type = 'button';
-    button.dataset.id = visit.id;
-    button.setAttribute('aria-label', longDate(visit.date));
-    button.addEventListener('click', () => {
-      const has = answers.visitIds.includes(visit.id);
-      answers.visitIds = has ? answers.visitIds.filter((id) => id !== visit.id) : answers.visitIds.concat(visit.id);
-      $('err-dates').textContent = '';
-      saveAnswers();
-      paintDates();
-    });
-    return button;
-  }
-
-  function buildWeeks() {
-    let previous = '';
-    const rows = groupWeeks(visitsState.list).map((week) => {
-      const month = MONTHS[parseDate(week.first).getUTCMonth()].slice(0, 3);
-      const row = el('div', 'week');
-      row.append(el('span', 'month', month === previous ? '' : month), dayButton(week.tue), dayButton(week.fri));
-      previous = month;
-      return row;
-    });
-    $('weeks').replaceChildren(...rows);
-  }
-
-  function dayRing() {
-    const path = stroke('M58 7 C 30 0, 8 12, 9 29 C 10 47, 36 54, 57 49 C 78 44, 82 22, 66 11 C 56 5, 42 5, 32 9', '#E87722', 4.5);
-    return svg('svg', { width: 86, height: 56, viewBox: '0 0 86 56', 'aria-hidden': 'true' }, [path]);
-  }
-
-  function paintDates() {
-    $('weeks').querySelectorAll('.day').forEach((button) => {
-      const on = answers.visitIds.includes(button.dataset.id);
-      button.setAttribute('aria-pressed', String(on));
-      const ring = button.querySelector('svg');
-      if (on && !ring) button.appendChild(dayRing());
-      if (!on && ring) ring.remove();
-    });
-    $('next-dates').disabled = visitsState.status !== 'ready' || !answers.visitIds.length;
-  }
-
-  function datesMessage() {
-    if (!cfg.ENDPOINT) return 'Sign-up opens soon';
-    if (visitsState.status === 'loading') return 'Loading the dates.';
-    if (visitsState.status === 'failed') return "We couldn't load the dates.";
-    return visitsState.list.length ? '' : 'No open dates right now. Please check back soon.';
-  }
-
-  function paintDatesStep() {
-    $('dates-status').textContent = datesMessage();
-    $('dates-retry').hidden = !(cfg.ENDPOINT && visitsState.status === 'failed');
-    $('dates-card').hidden = !(visitsState.status === 'ready' && visitsState.list.length);
-    paintDates();
-  }
-
   // ---------- talking to the server ----------
 
   async function requestJson(url, options) {
@@ -392,34 +234,125 @@
     }
   }
 
-  function isVisit(v) {
-    return v && typeof v.id === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.date);
+  // ---------- the bills ----------
+
+  const slug = (id) => id.replace(' ', '-');
+
+  function isBill(b) {
+    return b && /^[HS](B|R|JR|CR) \d+$/.test(b.id) && Array.isArray(b.topics) && typeof b.title === 'string' && b.title !== '' &&
+      typeof b.summary === 'string' && /^https:\/\/capitol\.texas\.gov\//.test(b.url);
   }
 
-  async function loadVisits() {
-    visitsState.status = 'loading';
-    if (!cfg.ENDPOINT) { paintDatesStep(); return; }
-    paintDatesStep();
+  // The last copy, so the bills can be read without a signal.
+  function savedBills() {
+    const list = read('localStorage', SAVED_BILLS);
+    return Array.isArray(list) ? list.filter(isBill) : [];
+  }
+
+  async function loadBills() {
+    billsState.status = 'loading';
+    paintBills();
     try {
-      const url = cfg.ENDPOINT + (cfg.ENDPOINT.includes('?') ? '&' : '?') + 'action=visits';
-      const data = await requestJson(url);
-      if (!data || data.ok !== true || !Array.isArray(data.visits)) throw new Error('bad answer');
+      if (!cfg.ENDPOINT) throw new Error('not open yet');
+      const data = await requestJson(cfg.ENDPOINT + (cfg.ENDPOINT.includes('?') ? '&' : '?') + 'action=bills');
+      if (!data || data.ok !== true || !Array.isArray(data.bills)) throw new Error('bad answer');
       textsLive = data.textsLive === true;
       requireEmail = data.requireEmail === true;
-      visitsState.list = data.visits.filter(isVisit);
-      visitsState.status = 'ready';
-      const open = visitsState.list.map((v) => v.id);
-      answers.visitIds = answers.visitIds.filter((id) => open.includes(id));
-      if (!result) saveAnswers();
-      buildWeeks();
-      refreshMyDates();
+      billsState.list = data.bills.filter(isBill);
+      billsState.status = 'ready';
+      keep('localStorage', SAVED_BILLS, billsState.list);
     } catch (e) {
-      visitsState.status = 'failed';
+      billsState.status = 'failed';
     }
     paintEmailLabel();
-    paintDatesStep();
     paintSend();
-    route(true);
+    paintBills();
+  }
+
+  function paintBills() {
+    if (currentStep === 'bills') renderBills();
+    if (currentStep === 'bill') renderBill();
+  }
+
+  function billsMessage() {
+    if (billsState.list.length) return '';
+    if (billsState.status === 'loading') return 'Loading the bills.';
+    if (billsState.status === 'failed' && cfg.ENDPOINT) return "We couldn't load the bills.";
+    return 'The first bills are on the way. Please check back soon.';
+  }
+
+  // Each bill shows once, under the first of its topics on the page. The person's own topics come first.
+  function billGroups() {
+    const mine = myTopics();
+    const order = cfg.TOPICS.map((t, i) => ({ id: t.id, label: t.label, icon: i, mine: mine.includes(t.id), bills: [] }))
+      .sort((a, b) => b.mine - a.mine || a.icon - b.icon);
+    billsState.list.forEach((bill) => {
+      const group = order.find((g) => bill.topics.includes(g.id));
+      if (group) group.bills.push(bill);
+    });
+    return order.filter((g) => g.bills.length || g.mine);
+  }
+
+  function billRow(bill) {
+    const link = el('a', 'bill-row');
+    link.href = '#bill/' + slug(bill.id);
+    link.append(el('span', 'bill-name', bill.title), el('span', 'bill-no', bill.id));
+    const item = el('li');
+    item.appendChild(link);
+    return item;
+  }
+
+  function renderBills() {
+    const mine = myTopics();
+    $('bills-intro').textContent = mine.length ? 'Yours come first' : 'Tap one to see what it would do and who it affects';
+    $('bills-status').textContent = billsMessage();
+    $('bills-retry').hidden = !(cfg.ENDPOINT && billsState.status === 'failed' && !billsState.list.length);
+    $('bills-signup').textContent = mine.length ? 'Pick other topics' : 'Get these by text';
+    $('bill-list').replaceChildren(...(billsState.list.length ? billGroups() : []).map((group) => {
+      const section = el('section', 'bill-group' + (group.mine ? ' mine' : ''));
+      const title = el('h2');
+      title.append(topicIcon(group.icon), el('span', '', group.label));
+      const list = el('ul');
+      list.append(...group.bills.map(billRow));
+      if (!group.bills.length) list.append(el('li', 'none', 'Nothing here yet. We will add bills as we get to them.'));
+      section.append(title, list);
+      return section;
+    }));
+  }
+
+  function openBill() {
+    return billsState.list.find((b) => slug(b.id).toLowerCase() === String(currentBill).toLowerCase()) || null;
+  }
+
+  function renderBill() {
+    const bill = openBill();
+    const page = $('step-bill');
+    const waiting = billsState.status === 'loading';
+    page.classList.toggle('missing', !bill);
+    page.querySelector('.bill-body').hidden = !bill;
+    ['bill-url', 'bill-next'].forEach((id) => { $(id).hidden = !bill; });
+    page.querySelector('[data-share]').hidden = !bill;
+    page.querySelector('[data-share-status]').textContent = '';
+    $('bill-id').textContent = bill ? bill.id : '';
+    $('bill-title').textContent = bill ? bill.title : waiting ? 'Getting the bill' : "We don't have that bill here";
+    if (!bill) return;
+    $('bill-summary').textContent = bill.summary;
+    [['bill-affects', bill.affects], ['bill-author', bill.author], ['bill-status', bill.status]].forEach(([id, text]) => {
+      $(id).textContent = text || '';
+      $(id).hidden = !text;
+      $(id).previousElementSibling.hidden = !text;
+    });
+    $('bill-url').href = bill.url;
+    const history = /^https:\/\/capitol\.texas\.gov\//.test(bill.historyUrl) ? bill.historyUrl : '';
+    $('bill-history').hidden = !history;
+    if (history) $('bill-history').href = history;
+    $('bill-next').hidden = billsState.list.length < 2;
+  }
+
+  function nextBill() {
+    const all = billGroups().reduce((list, g) => list.concat(g.bills), []);
+    const at = all.indexOf(openBill());
+    window.location.hash = 'bill/' + slug(all[(at + 1) % all.length].id);
   }
 
   // ---------- contact details ----------
@@ -429,13 +362,13 @@
   function paintEmailLabel() {
     document.querySelector('label[for="email"]').textContent = requireEmail ? 'Email' : 'Email (optional)';
     $('email').required = requireEmail;
-    $('hint').textContent = requireEmail
+    $('hint').textContent = !cfg.ENDPOINT ? 'Sign-up opens soon' : requireEmail
       ? 'Add your name, your number, your email and a check'
       : 'Add your name, your number and a check';
   }
 
   function isReady() {
-    return !!value('first') && !!value('last') && $('phone').value.replace(/\D/g, '').length >= 10 &&
+    return !!cfg.ENDPOINT && !!value('first') && !!value('last') && $('phone').value.replace(/\D/g, '').length >= 10 &&
       (!requireEmail || !!value('email')) && $('ok').checked;
   }
 
@@ -474,7 +407,7 @@
 
   function clearErrors() {
     Object.keys(FIELD_INPUTS).forEach((code) => setFieldError(code, ''));
-    ['form', 'topics', 'speak', 'dates'].forEach((name) => { $('err-' + name).textContent = ''; });
+    ['form', 'topics'].forEach((name) => { $('err-' + name).textContent = ''; });
   }
 
   // ---------- sending ----------
@@ -499,8 +432,6 @@
       phone: normalPhone(value('phone')),
       email: value('email'),
       topics: answers.topics.slice(),
-      speakMode: answers.speakMode,
-      visitIds: answers.visitIds.slice(),
       consent: $('ok').checked,
       consentVersion: cfg.CONSENT_VERSION,
       source: sourceTag(),
@@ -520,7 +451,6 @@
       $(FIELD_INPUTS[known]).focus();
     } else if (STEP_ERRORS[known]) {
       const [step, box] = STEP_ERRORS[known];
-      if (step === 'dates') loadVisits();
       $('err-' + box).textContent = ERRORS[known];
       go(step);
     } else {
@@ -557,43 +487,48 @@
   }
 
   function succeed(data, payload) {
-    const dates = Array.isArray(data.dates) ? data.dates.filter(isVisit) : [];
-    const picked = visitsState.list.filter((v) => payload.visitIds.includes(v.id));
-    const full = Array.isArray(data.full) ? data.full : [];
     result = {
       first: payload.firstName,
-      dates: dates.length || full.length ? dates : picked,
-      full: full.map((id) => {
-        const visit = visitsState.list.find((v) => v.id === id);
-        return longDate(visit ? visit.date : id);
-      }),
-      invites: data.invites === true && !!payload.email,
+      topics: payload.topics,
       textsLive: data.textsLive === true,
-      needsStart: data.needsStart === true
+      needsStart: data.needsStart === true,
+      hello: data.hello === true
     };
     attempt = null;
-    keepDates(result.dates);
+    keep('localStorage', MINE, payload.topics);
     clearAnswers();
     $('form').reset();
     $('topic-line').textContent = '';
     paintTopics();
-    paintWays();
-    paintDates();
     paintSend();
     window.history.replaceState(null, '', '#in');
     currentStep = null;
     route(true);
-    if (IPHONE && result.dates.length) window.history.replaceState(null, '', mineHash());
+    if (IPHONE) window.history.replaceState(null, '', billsHash());
   }
 
   // ---------- you're in ----------
 
+  function parseDate(text) {
+    const [y, m, d] = String(text).split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d));
+  }
+
+  // Bill texts go out Mondays, Wednesdays and Fridays, Austin time.
+  function nextSendDay() {
+    const date = parseDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()));
+    do { date.setUTCDate(date.getUTCDate() + 1); } while (![1, 3, 5].includes(date.getUTCDay()));
+    return date;
+  }
+
+  function hasBills() {
+    return billsState.list.some((b) => b.topics.some((t) => result.topics.includes(t)));
+  }
+
   function doneLine() {
-    const lines = [];
-    if (result.invites) lines.push(result.textsLive ? 'Your calendar invites are on the way.' : 'Your calendar invites are on the way to your email.');
-    if (result.needsStart) lines.push('Texts are off for your number. To get them again, text START to the number our texts came from.');
-    else if (result.textsLive) lines.push('Watch for a text from us in the next minute.');
-    return lines.join(' ');
+    if (result.needsStart) return 'Texts are off for your number. To get them again, text START to the number our texts came from, then sign up here again.';
+    if (!result.textsLive) return "Texts start soon. Until then, your bills are ready to read here.";
+    return (result.hello ? 'Watch for a hello from us in the next minute.' : 'Your topics are saved.') + (hasBills() ? '' : " We're still working on the bills in your topics. We'll text you as soon as they're ready.");
   }
 
   function fitTitle() {
@@ -608,33 +543,22 @@
     if (title.scrollWidth > title.clientWidth) title.classList.add('wrap');
   }
 
-  function boardText(visit) {
-    const date = parseDate(visit.date);
-    return [DAYS[date.getUTCDay()].slice(0, 3), MONTHS[date.getUTCMonth()].slice(0, 3),
-      String(date.getUTCDate()).padStart(2, ' ')].join(' ').toUpperCase();
+  function boardText(date) {
+    return [DAYS[date.getUTCDay()].slice(0, 3), MONTHS[date.getUTCMonth()].slice(0, 3), String(date.getUTCDate()).padStart(2, ' ')].join(' ').toUpperCase();
   }
 
   // Split-flap board: letters spin, then each lands on the real one.
-  function flapBoard(board, dates) {
+  function flapBoard(board, date) {
     window.clearInterval(flapTimer);
-    const cells = [];
-    const rows = dates.slice(0, 6).map((visit, r) => {
-      const row = el('div', 'flaps');
-      row.setAttribute('aria-hidden', 'true');
-      boardText(visit).split('').forEach((ch, i) => {
-        const cell = el('span', 'flap');
-        cells.push({ node: cell, ch: ch.trim(), stop: 6 + r * 6 + i, seed: i * 5 + r * 11 });
-        row.appendChild(cell);
-      });
-      return row;
+    const row = el('div', 'flaps');
+    row.setAttribute('aria-hidden', 'true');
+    const cells = boardText(date).split('').map((ch, i) => {
+      const cell = el('span', 'flap');
+      row.appendChild(cell);
+      return { node: cell, ch: ch.trim(), stop: 6 + i, seed: i * 5 };
     });
-    board.replaceChildren(...rows);
-    const more = dates.length - 6;
-    if (more > 0) board.appendChild(el('div', 'more', 'and ' + more + ' more'));
-    const labels = dates.slice(0, 6).map((v) => longDate(v.date));
-    if (more > 0) labels.push('and ' + more + ' more');
-    board.setAttribute('aria-label', 'Your dates: ' + labels.join(', '));
-    board.hidden = !dates.length;
+    board.replaceChildren(row);
+    board.setAttribute('aria-label', DAYS[date.getUTCDay()] + ' ' + MONTHS[date.getUTCMonth()] + ' ' + date.getUTCDate());
     spin(cells, reducedMotion() ? Infinity : 0);
   }
 
@@ -659,39 +583,13 @@
 
   function renderDone() {
     $('in-title').textContent = "You're in, " + result.first;
-    flapBoard($('board'), result.dates);
-    $('full-note').hidden = !result.full.length;
-    $('full-note').textContent = result.full.length
-      ? "These dates filled up, so we couldn't hold them: " + result.full.join(', ') + '.' : '';
-    $('in-note').textContent = '5 days before each visit, we\'ll ' + (result.textsLive && !result.needsStart ? 'text' : 'send') + " you what's on the schedule";
+    const texting = result.textsLive && !result.needsStart && hasBills();
+    $('board-wrap').hidden = !texting;
+    if (texting) flapBoard($('board'), nextSendDay());
     $('in-line').textContent = doneLine();
-    $('step-in').querySelector('[data-ics]').hidden = !result.dates.length;
     $('step-in').querySelector('[data-share-status]').textContent = '';
     window.requestAnimationFrame(fitTitle);
     if (document.fonts) document.fonts.ready.then(fitTitle);
-  }
-
-  // ---------- your visits ----------
-
-  function clock(text) {
-    const [h, m] = String(text).split(':').map(Number);
-    return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? 'am' : 'pm');
-  }
-
-  function timesOf(visit) {
-    const followup = visit.type === 'friday_followup';
-    return [visit.start || (followup ? '16:00' : '09:30'), visit.end || (followup ? '17:30' : '11:30')];
-  }
-
-  function paintNext() {
-    const next = myDates()[0];
-    if (next) $('mine-next').textContent = 'Next up: ' + longDate(next.date) + ', ' + timesOf(next).map(clock).join(' to ') + ' at the Texas Capitol';
-  }
-
-  function renderMine() {
-    flapBoard($('mine-board'), myDates());
-    paintNext();
-    $('step-mine').querySelector('[data-share-status]').textContent = '';
   }
 
   // ---------- put the app on the phone ----------
@@ -706,8 +604,6 @@
       b.hidden = !show;
       b.textContent = 'Put this app on my ' + (IPHONE || ANDROID ? 'phone' : 'computer');
     });
-    // One main button: installing, or sharing once the app is on the phone.
-    $('step-in').querySelector('[data-share]').className = show ? 'link' : 'cut big';
   }
 
   function installSteps() {
@@ -734,7 +630,6 @@
       paintInstall();
       return;
     }
-    if (IPHONE && myDates().length && ['in', 'mine'].includes(currentStep)) window.history.replaceState(null, '', mineHash());
     $('install-steps').replaceChildren(...installSteps().map((line) => el('li', '', line)));
     $('install-copy').hidden = !INSIDE_ANOTHER_APP;
     $('install-status').textContent = '';
@@ -742,7 +637,7 @@
   }
 
   function setUpInstall() {
-    // Without a manifest an iPhone app opens the address it was added from, which is how the dates carry over.
+    // Without a manifest an iPhone app opens the address it was added from, which is how the topics carry over.
     if (!IPHONE) {
       const link = el('link');
       link.rel = 'manifest';
@@ -757,82 +652,12 @@
     window.addEventListener('appinstalled', () => {
       installPrompt = null;
       document.querySelectorAll('[data-install]').forEach((b) => { b.hidden = true; });
-      $('step-in').querySelector('[data-share]').className = 'cut big';
     });
     document.querySelectorAll('[data-install]').forEach((b) => b.addEventListener('click', install));
     $('install-close').addEventListener('click', () => $('install').close());
     $('install-copy').addEventListener('click', () => copyLink(window.location.href, $('install-status')));
     paintInstall();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* the page works without it */ });
-  }
-
-  // ---------- calendar file ----------
-
-  function icsText(text) {
-    return String(text).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n|\r|\n/g, '\\n');
-  }
-
-  // Lines longer than 75 bytes continue on the next line after a space.
-  function fold(line) {
-    const encoder = new TextEncoder();
-    let out = '';
-    let size = 0;
-    for (const ch of line) {
-      const bytes = encoder.encode(ch).length;
-      if (size + bytes > 75) { out += '\r\n '; size = 1; }
-      out += ch;
-      size += bytes;
-    }
-    return out;
-  }
-
-  function icsStamp(date, time) {
-    return date.replace(/-/g, '') + 'T' + String(time).replace(':', '').padStart(4, '0') + '00';
-  }
-
-  function icsEvent(visit, now) {
-    const followup = visit.type === 'friday_followup';
-    const [start, end] = timesOf(visit);
-    const about = "You're coming to the Texas Capitol with Intentional Data Collective. " +
-      "We'll send you what's on the schedule 5 days before. We'll send the meeting point before your visit.";
-    return [
-      'BEGIN:VEVENT',
-      'UID:visit-' + visit.date + '-' + (followup ? 'followup' : 'visit') + '@capitol.intentionaldata.org',
-      'DTSTAMP:' + now,
-      'DTSTART;TZID=America/Chicago:' + icsStamp(visit.date, start),
-      'DTEND;TZID=America/Chicago:' + icsStamp(visit.date, end),
-      'SUMMARY:' + icsText(followup ? 'Capitol follow-up' : 'Capitol visit'),
-      'LOCATION:' + icsText('Texas Capitol, Austin, TX'),
-      'DESCRIPTION:' + icsText(about),
-      'END:VEVENT'
-    ];
-  }
-
-  function buildIcs(dates) {
-    const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-    const zone = [
-      'BEGIN:VTIMEZONE', 'TZID:America/Chicago',
-      'BEGIN:DAYLIGHT', 'DTSTART:20070311T020000', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU',
-      'TZOFFSETFROM:-0600', 'TZOFFSETTO:-0500', 'TZNAME:CDT', 'END:DAYLIGHT',
-      'BEGIN:STANDARD', 'DTSTART:20071104T020000', 'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU',
-      'TZOFFSETFROM:-0500', 'TZOFFSETTO:-0600', 'TZNAME:CST', 'END:STANDARD',
-      'END:VTIMEZONE'
-    ];
-    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Intentional Data Collective//Capitol visits//EN',
-      'CALSCALE:GREGORIAN', 'METHOD:PUBLISH']
-      .concat(zone, ...dates.map((visit) => icsEvent(visit, now)), 'END:VCALENDAR');
-    return lines.map(fold).join('\r\n') + '\r\n';
-  }
-
-  function downloadIcs() {
-    const blob = new Blob([buildIcs(currentStep === 'in' ? result.dates : myDates())], { type: 'text/calendar;charset=utf-8' });
-    const link = el('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = 'capitol-visits.ics';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
   // ---------- share ----------
@@ -848,9 +673,10 @@
 
   async function share(event) {
     const status = event.currentTarget.parentNode.querySelector('[data-share-status]');
-    const url = window.location.origin + window.location.pathname;
+    const bill = currentStep === 'bill' ? openBill() : null;
+    const url = window.location.origin + window.location.pathname + (bill ? '#bill/' + slug(bill.id) : '');
     if (navigator.share) {
-      try { await navigator.share({ title: 'Talk to your legislators about AI', url: url }); return; }
+      try { await navigator.share({ title: bill ? bill.id + ': ' + bill.title : 'AI policy, in plain words', url: url }); return; }
       catch (e) { if (e && e.name === 'AbortError') return; }
     }
     await copyLink(url, status);
@@ -876,20 +702,19 @@
       $(FIELD_INPUTS[code]).addEventListener('change', paintSend);
     });
     $('form').addEventListener('submit', submit);
-    $('dates-retry').addEventListener('click', () => { loadVisits(); $('h-dates').focus(); });
-    document.querySelectorAll('[data-ics]').forEach((b) => b.addEventListener('click', downloadIcs));
+    $('bills-retry').addEventListener('click', () => { loadBills(); $('step-bills').querySelector('h1').focus(); });
+    $('bill-next').addEventListener('click', nextBill);
     document.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', share));
     window.addEventListener('hashchange', () => route(true));
     window.addEventListener('resize', () => { if (currentStep === 'in') fitTitle(); });
   }
 
   buildTopics();
-  buildWays();
   buildConsent();
   listen();
   setUpInstall();
-  paintMineLink();
+  paintEmailLabel();
   paintSend();
   route(false);
-  loadVisits();
+  loadBills();
 })();

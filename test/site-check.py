@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SITE, SHOTS = ROOT / 'site', ROOT / 'test/shots'
 ENDPOINT = 'https://script.google.com/macros/s/test/exec'
-STEPS = ['start', 'support', 'topics', 'speak', 'dates', 'how', 'you', 'in']
+STEPS = ['start', 'support', 'topics', 'how', 'you', 'in', 'bills', 'bill']
 FAILS = []
 CHECKS = [0]
 
@@ -23,24 +23,29 @@ server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, director
 threading.Thread(target=server.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{server.server_port}/'
 
-def visits(n=16):
-    out = []
-    days = [('01', 19, 22), ('01', 26, 29), ('02', 2, 5), ('02', 9, 12), ('02', 16, 19), ('02', 23, 26), ('03', 2, 5), ('03', 9, 12)]
-    for m, tue, fri in days:
-        for d, kind, start, end in ((tue, 'tuesday_visit', '09:30', '11:30'), (fri, 'friday_followup', '16:00', '17:30')):
-            date = f'2027-{m}-{d:02d}'
-            out.append(dict(id=date, date=date, type=kind, start=start, end=end))
-    return out[:n]
+def bills():
+    def one(n, topics, title, priority, **kw):
+        row = dict(id=f'HB {n}', topics=topics, priority=priority, title=title,
+                   summary='Big data centers would have to say how much power and water they use, every three months, and anyone could look it up.',
+                   affects='Families near data centers, whose water and power bills can rise, and cities deciding whether to approve new ones.',
+                   author='Rep. Example, House District 000', status='Filed, not yet sent to a committee',
+                   url=f'https://capitol.texas.gov/tlodocs/90R/billtext/html/HB0{n}I.htm',
+                   historyUrl=f'https://capitol.texas.gov/BillLookup/History.aspx?LegSess=90R&Bill=HB{n}')
+        row.update(kw)
+        return row
+    return [one(9001, ['data-centers'], 'Make big data centers report their power and water use', 1),
+            one(9002, ['education', 'checking-ai'], 'Test AI tools before schools use them with students', 2),
+            one(9003, ['data-centers'], 'End the sales tax break for new data centers', 3),
+            one(9004, ['pricing'], 'Stop landlords from sharing rent data to set prices', 4, affects='', historyUrl='javascript:alert(1)')]
 
 class Fake:
     def __init__(self, **kw):
-        self.textsLive = False; self.requireEmail = False; self.list = visits(); self.get_fails = 0
+        self.textsLive = False; self.requireEmail = False; self.list = bills(); self.get_fails = 0
         self.posts = []; self.answer = None; self.hold = False; self.held = []; self.abort = False
         self.__dict__.update(kw)
 
     def signup_ok(self, body, **extra):
-        dates = [v for v in self.list if v['id'] in body['visitIds']]
-        return dict(ok=True, dates=dates, full=[], invites=bool(body['email']), textsLive=self.textsLive, needsStart=False, **extra)
+        return dict(ok=True, dates=[], full=[], invites=False, textsLive=self.textsLive, needsStart=False, hello=self.textsLive, **extra)
 
     def handle(self, route):
         req = route.request
@@ -48,7 +53,7 @@ class Fake:
             if self.get_fails:
                 self.get_fails -= 1
                 return route.fulfill(json={'ok': False, 'error': 'server'}, headers=CORS)
-            return route.fulfill(json=dict(ok=True, textsLive=self.textsLive, requireEmail=self.requireEmail, visits=self.list), headers=CORS)
+            return route.fulfill(json=dict(ok=True, textsLive=self.textsLive, requireEmail=self.requireEmail, visitsOpen=False, bills=self.list), headers=CORS)
         body = json.loads(req.post_data)
         self.posts.append(body)
         check(req.headers['content-type'] == 'text/plain;charset=utf-8', 'post content type')
@@ -129,17 +134,12 @@ def step(page, name):
     page.wait_for_selector(f'#step-{name}:not([hidden])')
     check(page.url.endswith('#' + name) or name == 'start', f'url for {name}: {page.url}')
 
-def walk(page, hook=lambda name: None, name='Maria', email='maria@example.org', ndates=3):
+def walk(page, hook=lambda name: None, name='Maria', email='maria@example.org', topics=('data-centers', 'education', 'health-care')):
     step(page, 'start'); hook('start'); page.click('text="I\'m in"')
     step(page, 'support'); hook('support'); page.click('#step-support .cut')
     step(page, 'topics')
-    for t in ('data-centers', 'education', 'health-care'): page.click(f'.topic[data-id="{t}"]')
+    for t in topics: page.click(f'.topic[data-id="{t}"]')
     hook('topics'); page.click('#next-topics')
-    step(page, 'speak'); page.click('.way[data-id="hearing"]'); hook('speak'); page.click('#next-speak')
-    step(page, 'dates'); page.wait_for_selector('#dates-card:not([hidden])')
-    ids = [v['id'] for v in visits()]
-    for i in ([ids[0], ids[3], ids[4]] if ndates == 3 else ids[:ndates]): page.click(f'.day[data-id="{i}"]')
-    hook('dates'); page.click('#next-dates')
     step(page, 'how'); hook('how'); page.click('#step-how .cut')
     step(page, 'you')
     fill(page, name, email)
@@ -157,19 +157,21 @@ with sync_playwright() as p:
 
     # Layout of every step at four sizes, and at 200% text size.
     for size, zoom in [((320, 568), 1), ((390, 844), 1), ((768, 1024), 1), ((1280, 800), 1), ((320, 568), 2), ((390, 844), 2)]:
-        fake = Fake()
+        fake = Fake(textsLive=True)
         page = open_page(browser, fake, size, reduced_motion='reduce')
         if zoom == 2: page.add_style_tag(content='html{font-size:200%}')
         tag = f'{size[0]}x{size[1]}' + ('-200' if zoom == 2 else '')
         def hook(name):
             layout(page, f'{tag} {name}')
-            shot = zoom == 1 and (size == (390, 844) or (size == (320, 568) and name in ('start', 'topics', 'you', 'dates'))
+            shot = zoom == 1 and (size == (390, 844) or (size == (320, 568) and name in ('start', 'topics', 'you', 'bills'))
                                   or (size == (1280, 800) and name == 'start'))
             if shot or zoom == 2:
                 page.evaluate('document.activeElement.blur()')
                 page.screenshot(path=str(SHOTS / f'{name}-{tag}.png'), full_page=True)
         walk(page, hook)
         send(page); page.wait_for_timeout(100); hook('in')
+        page.click('#step-in [data-go=bills]'); step(page, 'bills'); hook('bills')
+        page.click('.bill-row'); page.wait_for_selector('#step-bill:not([hidden])'); hook('bill')
         done(page, tag)
 
     # Flow, history, storage, disabled states.
@@ -180,30 +182,29 @@ with sync_playwright() as p:
     for t in ('jobs', 'labels', 'insurance', 'education'): page.click(f'.topic[data-id="{t}"]')
     check(page.inner_text('#topic-line') == "That's 3. Tap one off to swap it.", 'fourth topic line')
     check(page.locator('.topic[aria-pressed="true"]').count() == 3, 'max 3')
-    page.click('#next-topics'); step(page, 'speak')
+    page.click('#next-topics'); step(page, 'how')
     check(page.evaluate('document.activeElement.tagName') == 'H1', 'focus moves to heading')
-    check(page.is_disabled('#next-speak'), 'speak disabled')
-    page.click('.way[data-id="either"]'); page.click('#next-speak'); step(page, 'dates')
-    check(page.is_disabled('#next-dates') and page.locator('.day[aria-pressed="true"]').count() == 0, 'dates start empty')
-    page.go_back(); step(page, 'speak'); page.go_back(); step(page, 'topics'); page.go_forward(); step(page, 'speak')
-    page.click('#next-speak'); page.click('.day[data-id="2027-01-19"]'); page.click('#next-dates'); page.click('#step-how .cut'); step(page, 'you')
+    page.go_back(); step(page, 'topics'); page.go_forward(); step(page, 'how')
+    page.click('#step-how .cut'); step(page, 'you')
     check(page.is_disabled('#send'), 'send disabled')
     page.fill('#first', 'Zelda'); page.fill('#last', 'q'); page.fill('#phone', '5125550142'); page.fill('#email', 'z@example.org')
     check(page.is_disabled('#send'), 'send disabled without check')
     check(not page.is_checked('#ok'), 'box starts unchecked')
     stored = page.evaluate('JSON.stringify({s: {...sessionStorage}, l: {...localStorage}})')
     check(not re.search('Zelda|5125550142|example|"q"', stored + page.url), f'no personal data stored: {stored}')
-    check('jobs' in stored and '2027-01-19' in stored, 'answers stored')
+    check('jobs' in stored, 'answers stored')
     page.reload(); step(page, 'you')
     check(page.input_value('#first') == '' and page.input_value('#phone') == '' and page.input_value('#email') == '', 'contact cleared on reload')
-    page.goto(BASE + '?from=flyer_1!-<b>#dates'); page.wait_for_selector('.day[aria-pressed="true"]')
-    check(page.locator('.day[aria-pressed="true"]').count() == 1, 'date kept after reload')
-    page.click('#next-dates'); page.click('#step-how .cut'); step(page, 'you'); fill(page); send(page)
+    page.goto(BASE + '?from=flyer_1!-<b>#topics'); step(page, 'topics')
+    check(page.locator('.topic[aria-pressed="true"]').count() == 3, 'topics kept after reload')
+    page.click('#next-topics'); page.click('#step-how .cut'); step(page, 'you'); fill(page); send(page)
     body = fake.posts[-1]
     check(body['phone'] == '+15125550142' and body['lastInitial'] == 'G' and body['source'] == 'flyer1-b', f'payload {body}')
-    check(body['consent'] is True and body['consentVersion'] == '2026-12-22' and body['website'] == '' and '?' not in body['pageUrl'], 'payload rest')
+    check(body['consent'] is True and body['consentVersion'] == '2026-12-31' and 'visitIds' not in body and body['topics'] == ['jobs', 'labels', 'insurance'] and body['website'] == '' and '?' not in body['pageUrl'], 'payload rest')
     check(page.evaluate('sessionStorage.length') == 0, 'storage cleared after success')
-    page.go_back(); step(page, 'topics')
+    kept = page.evaluate('JSON.stringify({...localStorage})')
+    check('jobs' in kept and not re.search('Maria|5550142|example.org', kept.replace('Rep. Example', '')), 'only topics stay on the phone')
+    page.go_back(); page.wait_for_timeout(100); check(not page.is_visible('#step-in'), 'back leaves the finish')
     done(page, 'flow')
 
     # Sends once; slow answer state.
@@ -219,9 +220,7 @@ with sync_playwright() as p:
     phone_msg = "That number doesn't look right. Use a 10-digit US mobile number."
     again = "That didn't go through. Your answers are still here, so please try again."
     codes = {'bad_request': ('form', again), 'first_name': ('first_name', 'first name'), 'last_initial': ('last_initial', 'last initial'),
-             'phone': ('phone', phone_msg), 'email': ('email', 'email'), 'topics': ('topics', 'topics'), 'speak_mode': ('speak', 'speak up'),
-             'dates': ('dates', 'dates again'), 'dates_full': ('dates', 'Those dates just filled up. Please pick another.'),
-             'consent': ('consent', 'check the box'), 'busy': ('form', again), 'server': ('form', again), 'weird': ('form', again)}
+             'phone': ('phone', phone_msg), 'email': ('email', 'email'), 'topics': ('topics', 'topics'), 'dates': ('form', again), 'consent': ('consent', 'check the box'), 'busy': ('form', again), 'server': ('form', again), 'weird': ('form', again)}
     for code, (box, text) in codes.items():
         fake = Fake(answer={'ok': False, 'error': code})
         page = open_page(browser, fake); walk(page); page.click('#send')
@@ -258,59 +257,72 @@ with sync_playwright() as p:
     layout(page, 'field errors')
     done(page, 'fields')
 
-    # Success wording.
-    for live, email, needs in [(False, 'm@example.org', False), (False, '', False), (True, 'm@example.org', False), (True, '', False), (True, '', True)]:
+    # Success wording: never promise a text that will not come.
+    for live, needs, topics in [(False, False, ['data-centers']), (True, False, ['data-centers']), (True, False, ['jobs']), (True, True, ['data-centers'])]:
         fake = Fake(textsLive=live)
-        page = open_page(browser, fake); walk(page, email=email)
-        if needs: fake.answer = dict(ok=True, dates=visits(1), full=[], invites=False, textsLive=True, needsStart=True)
+        page = open_page(browser, fake, permissions=['clipboard-read', 'clipboard-write'], reduced_motion='reduce'); walk(page, topics=topics)
+        if needs: fake.answer = dict(ok=True, dates=[], full=[], invites=False, textsLive=True, needsStart=True)
         send(page)
-        note, line = page.inner_text('#in-note'), page.inner_text('#in-line') if page.is_visible('#in-line') else ''
-        tag = f'live={live} email={bool(email)} needs={needs}'
-        check(note == f"5 days before each visit, we'll {'text' if live and not needs else 'send'} you what's on the schedule", f'{tag} note {note}')
-        want = {(False, True): 'Your calendar invites are on the way to your email.', (False, False): '',
-                (True, True): 'Your calendar invites are on the way. Watch for a text from us in the next minute.',
-                (True, False): 'Watch for a text from us in the next minute.'}[(live, bool(email))]
-        if needs: check('text START' in line and 'Watch for' not in line, f'{tag} line {line}')
-        else: check(line == want, f'{tag} line "{line}"')
+        line, tag = page.inner_text('#in-line'), f'live={live} needs={needs} {topics}'
+        check(page.is_visible('#board') == (live and not needs and topics == ['data-centers']), f'{tag} board')
+        want = 'text START' if needs else 'Texts start soon' if not live else 'Watch for a hello'
+        check(want in line and ('still working' in line) == (topics == ['jobs']), f'{tag} line {line}')
         layout(page, tag)
-        done(page, tag)
-
-    # Long name, 8 dates, filled dates, calendar file, share.
-    for size in [(320, 568), (390, 844)]:
-        fake = Fake()
-        page = open_page(browser, fake, size, permissions=['clipboard-read', 'clipboard-write'])
-        long_name = 'Bartholomew-Alexandrina Montgomery-Vanes'
-        walk(page, name=long_name, ndates=8); send(page)
-        page.wait_for_timeout(5000)
-        check(page.inner_text('#in-title') == f"You're in, {long_name}", 'long name')
-        check(page.locator('.flaps').count() == 6 and page.inner_text('.board .more') == 'and 2 more', '6 rows and more')
-        label = page.get_attribute('#board', 'aria-label')
-        check(label.startswith('Your dates: Tuesday January 19, Friday January 22') and label.endswith('and 2 more'), label)
-        rows = page.eval_on_selector_all('.flaps', "rs => rs.map(r => [...r.children].map(c => c.firstChild ? c.firstChild.textContent : ' ').join(''))")
-        check(rows[0] == 'TUE JAN 19' and rows[4] == 'TUE FEB  2', f'board text {rows}')
-        layout(page, f'long name {size}')
-        page.screenshot(path=str(SHOTS / f'in-long-{size[0]}.png'), full_page=True)
-        with page.expect_download() as d: page.click('#step-in [data-ics]')
-        raw = pathlib.Path(d.value.path()).read_bytes().decode()
-        check(raw.count('BEGIN:VEVENT') == 8 and '\n' not in raw.replace('\r\n', ''), 'ics events and CRLF')
-        check(all(len(l.encode()) <= 75 for l in raw.split('\r\n')), 'ics folding')
-        flat = raw.replace('\r\n ', '')
-        uids = re.findall(r'UID:(.*?)\r\n', flat)
-        check(len(set(uids)) == 8, 'ics unique UID')
-        for need in ('BEGIN:VTIMEZONE', 'TZID:America/Chicago', 'BYMONTH=3;BYDAY=2SU', 'DTSTART;TZID=America/Chicago:20270119T093000',
-                     'DTEND;TZID=America/Chicago:20270122T173000', 'Texas Capitol\\, Austin\\, TX', 'END:VCALENDAR'):
-            check(need in flat, f'ics has {need}')
         page.evaluate("Object.defineProperty(navigator, 'share', {value: undefined})")
         page.click('#step-in [data-share]'); page.wait_for_selector('#step-in [data-share-status]:not(:empty)')
-        check(page.inner_text('#step-in [data-share-status]') == 'Link copied.' and page.evaluate('navigator.clipboard.readText()') == BASE, 'share copies')
-        done(page, 'long')
+        check(page.evaluate('navigator.clipboard.readText()') == BASE, 'share copies')
+        done(page, tag)
 
+    # The first text day is the next Monday, Wednesday or Friday after today in Austin.
+    for now, want in [('2027-01-04T15:00:00Z', 'WED JAN  6'), ('2027-01-08T20:00:00Z', 'MON JAN 11'), ('2027-01-05T05:30:00Z', 'WED JAN  6'), ('2027-01-05T07:00:00Z', 'WED JAN  6'), ('2027-01-30T18:00:00Z', 'MON FEB  1')]:
+        page = open_page(browser, Fake(textsLive=True), reduced_motion='reduce'); page.clock.install(time=now); page.reload(); walk(page); send(page)
+        row = page.eval_on_selector('.flaps', "r => [...r.children].map(c => c.textContent || ' ').join('')")
+        check(row == want, f'first text at {now}: {row}')
+        done(page, 'board')
+
+    # Long name.
+    for size in [(320, 568), (390, 844)]:
+        page = open_page(browser, Fake(textsLive=True), size)
+        long_name = 'Bartholomew-Alexandrina Montgomery-Vanes'
+        walk(page, name=long_name); send(page); page.wait_for_timeout(1800)
+        check(page.inner_text('#in-title') == f"You're in, {long_name}", 'long name')
+        layout(page, f'long name {size}'); done(page, 'long')
+
+    # Reading the bills without signing up.
     fake = Fake()
-    page = open_page(browser, fake); walk(page)
-    fake.answer = dict(ok=True, dates=visits(1), full=['2027-01-29'], invites=True, textsLive=False, needsStart=False)
-    send(page)
-    check('Friday January 29' in page.inner_text('#full-note'), 'full dates named')
-    layout(page, 'full'); done(page, 'full')
+    page = open_page(browser, fake, permissions=['clipboard-read', 'clipboard-write'])
+    page.click('#step-start [data-go=bills]'); step(page, 'bills'); page.wait_for_selector('.bill-row')
+    check(page.locator('.bill-row').count() == 4, 'each bill once')
+    check(page.inner_text('#bills-signup') == 'Get these by text' and page.locator('.bill-group.mine').count() == 0, 'bills before sign-up')
+    page.click('.bill-row >> nth=0'); page.wait_for_selector('#step-bill:not([hidden])')
+    check(page.url.endswith('#bill/HB-9001') and page.evaluate('document.activeElement.id') == 'bill-title', 'bill address and focus')
+    check('capitol.texas.gov/tlodocs' in page.get_attribute('#bill-url', 'href') and 'History' in page.get_attribute('#bill-history', 'href'), 'links to the real bill')
+    page.evaluate("Object.defineProperty(navigator, 'share', {value: undefined})")
+    page.click('#step-bill [data-share]'); page.wait_for_selector('#step-bill [data-share-status]:not(:empty)')
+    check(page.evaluate('navigator.clipboard.readText()') == BASE + '#bill/HB-9001', 'share one bill')
+    seen = {page.inner_text('#bill-id')}
+    for _ in range(3): page.click('#bill-next'); page.wait_for_timeout(60); seen.add(page.inner_text('#bill-id'))
+    check(len(seen) == 4, f'next bill visits all {seen}')
+    page.goto(BASE + '#bill/hb-9004'); page.wait_for_function("document.getElementById('bill-id').textContent === 'HB 9004'")
+    check(not page.is_visible('#bill-affects') and not page.is_visible('#bill-history') and 'Who it affects' not in page.inner_text('#step-bill'), 'missing parts stay hidden')
+    page.goto(BASE + '#bill/HB-1'); page.wait_for_function("document.getElementById('bill-title').textContent.includes(\"don't have\")")
+    check(not page.is_visible('#bill-url') and page.is_visible('#step-bill .back'), 'unknown bill')
+    layout(page, 'unknown bill'); check(not fake.posts, 'reading sends nothing')
+    done(page, 'reading')
+
+    # Hand-edited rows: broken ones are left out, words are shown as words.
+    odd = bills(); odd[0]['title'] = '<img src=x onerror=alert(1)>'; odd[1]['url'] = 'javascript:alert(1)'; odd[2]['topics'] = ['nope']; odd.append(None); odd.append({'id': 'HB 5'})
+    page = open_page(browser, Fake(list=odd)); page.goto(BASE + '#bills'); page.wait_for_selector('.bill-row')
+    check(page.locator('.bill-row').count() == 2 and page.locator('#bill-list img').count() == 0, 'odd rows')
+    done(page, 'odd')
+
+    # Your topics first, including one with no bills yet.
+    page = open_page(browser, Fake()); walk(page, topics=('pricing', 'jobs', 'checking-ai')); send(page); page.click('#step-in [data-go=bills]'); step(page, 'bills')
+    heads = page.locator('.bill-group h2').all_inner_texts()
+    check(heads == ['Pricing and rent', 'Jobs', 'Checking AI', 'Data centers'], f'order {heads}')
+    check('Nothing here yet' in page.locator('.bill-group').nth(1).inner_text() and page.inner_text('#bills-signup') == 'Pick other topics', 'own topics')
+    page.reload(); step(page, 'bills'); check(page.locator('.bill-group.mine').count() == 3, 'topics remembered')
+    done(page, 'mine')
 
     # Require email, honest loading states, motion.
     fake = Fake(requireEmail=True)
@@ -319,24 +331,16 @@ with sync_playwright() as p:
     page.fill('#email', 'a@example.org'); check(not page.is_disabled('#send'), 'email given')
     done(page, 'require email')
 
-    for endpoint, fails, label in [('', 0, 'empty'), (ENDPOINT, 1, 'failed')]:
-        fake = Fake(get_fails=fails)
-        page = open_page(browser, fake, endpoint=endpoint)
-        page.click('text="I\'m in"'); page.click('#step-support .cut'); page.click('.topic[data-id="jobs"]'); page.click('#next-topics')
-        page.click('.way[data-id="office"]'); page.click('#next-speak'); step(page, 'dates')
-        layout(page, label)
-        if label == 'empty':
-            check(page.inner_text('#dates-status') == 'Sign-up opens soon' and not page.is_visible('#dates-retry') and page.is_disabled('#next-dates'), 'empty endpoint')
-        else:
-            check("couldn't load" in page.inner_text('#dates-status') and page.is_visible('#dates-retry'), 'load failed')
-            page.click('#dates-retry'); page.wait_for_selector('#dates-card:not([hidden])')
-            check(page.locator('.day').count() == 16 and not page.is_visible('#dates-retry'), 'try again works')
+    for endpoint, fake, label in [('', Fake(), 'closed'), (ENDPOINT, Fake(get_fails=1), 'failed'), (ENDPOINT, Fake(list=[]), 'none')]:
+        page = open_page(browser, fake, endpoint=endpoint); page.goto(BASE + '#bills'); step(page, 'bills')
+        want = "couldn't load" if label == 'failed' else 'on the way'
+        page.wait_for_function('w => document.getElementById("bills-status").textContent.includes(w)', arg=want)
+        layout(page, label); check(page.is_visible('#bills-retry') == (label == 'failed'), f'{label} retry')
+        if label == 'failed':
+            page.click('#bills-retry'); page.wait_for_selector('.bill-row'); check(not page.is_visible('#bills-retry'), 'try again works')
+        if label == 'closed':
+            page.goto(BASE); walk(page); check(page.is_disabled('#send') and page.inner_text('#hint') == 'Sign-up opens soon', 'closed sign-up')
         done(page, label)
-
-    fake = Fake(list=[v for v in visits() if v['id'] not in ('2027-01-22', '2027-01-26', '2027-01-29')])
-    page = open_page(browser, fake); page.wait_for_function("document.querySelectorAll('.week:not(.head)').length === 7")
-    check(page.locator('.day').count() == 13, 'missing dates leave places empty')
-    done(page, 'gaps')
 
     # Keyboard only.
     fake = Fake()
@@ -349,12 +353,10 @@ with sync_playwright() as p:
     def press(selector, key='Enter'):
         tab_to(selector); page.keyboard.press(key)
     press('#step-start .cut'); step(page, 'support'); press('#step-support .cut'); step(page, 'topics')
-    press('.topic[data-id="pricing"]', 'Space'); press('#next-topics'); step(page, 'speak')
-    press('.way[data-id="office"]', 'Space'); press('#next-speak'); step(page, 'dates'); page.wait_for_selector('.day')
-    press('.day[data-id="2027-02-02"]', 'Space'); press('#next-dates'); step(page, 'how'); press('#step-how .cut'); step(page, 'you')
+    press('.topic[data-id="pricing"]', 'Space'); press('#next-topics'); step(page, 'how'); press('#step-how .cut'); step(page, 'you')
     for sel, text in (('#first', 'Kay'), ('#last', 'B'), ('#phone', '512-555-0142'), ('#email', '')):
         tab_to(sel); page.keyboard.type(text)
-    press('#ok', 'Space'); press('#send'); step(page, 'in'); tab_to('#step-in [data-ics]'); tab_to('#step-in [data-share]')
+    press('#ok', 'Space'); press('#send'); step(page, 'in'); tab_to('#step-in [data-share]'); press('#step-in .cut'); step(page, 'bills'); press('.bill-row'); page.wait_for_selector('#step-bill:not([hidden])'); tab_to('#bill-url')
     done(page, 'keyboard')
 
     # Other pages.
@@ -362,7 +364,9 @@ with sync_playwright() as p:
         page = open_page(browser, Fake(), (320, 568), query=path)
         layout(page, path)
         check('[contact email]' in page.inner_text('main') or path == '404.html', f'{path} contact')
-        if path != '404.html': check('December 22, 2026' in page.inner_text('main'), f'{path} date')
+        if path != '404.html': check('December 31, 2026' in page.inner_text('main'), f'{path} date')
+        if path == 'privacy.html': check(page.inner_text('h1') == 'Privacy Policy' and page.title() == 'Privacy Policy' and 'We do not sell or share your SMS opt-in data or personal information with third parties for marketing purposes' in page.inner_text('main') and 'Intentional Data Collective' in page.inner_text('main'), 'privacy page has what Twilio asks for')
+        if path == 'terms.html': check(page.inner_text('h1') == 'Terms & Conditions' and 'SMS Terms' in page.inner_text('main') and 'Message and data rates may apply' in page.inner_text('main') and page.evaluate('window.CAPITOL.CONSENT_TEXT') in page.inner_text('main'), 'terms page has what Twilio asks for')
         page.screenshot(path=str(SHOTS / f'{path[:-5]}.png'), full_page=True)
         if path == '404.html':
             page.wait_for_url(BASE, timeout=8000)

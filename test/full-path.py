@@ -11,57 +11,55 @@ URL = 'http://localhost:' + PORT
 def state():
     return json.load(urllib.request.urlopen(URL + '/__state'))
 
-def sign_up(browser, first, last, phone, email, days, query=''):
+def sign_up(browser, first, last, phone, email, topics, query=''):
     page = browser.new_page(viewport={'width': 390, 'height': 844})
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(URL + '/' + query)
-    page.click('#step-start [data-go]')
-    page.click('#step-support [data-go]')
-    page.click('.topic[data-id=data-centers]')
-    page.click('.topic[data-id=jobs]')
-    page.click('#next-topics')
-    page.click('.way[data-id=either]')
-    page.click('#next-speak')
-    for day in days:
-        page.click(f'.day[aria-label*="{day}"]')
-    page.click('#next-dates')
-    page.click('#step-how [data-go]')
-    page.fill('#first', first)
-    page.fill('#last', last)
-    page.fill('#phone', phone)
-    page.fill('#email', email)
-    page.check('#ok')
-    page.click('#send')
+    page.click('#step-start .cut'); page.click('#step-support .cut')
+    for topic in topics: page.click(f'.topic[data-id={topic}]')
+    page.click('#next-topics'); page.click('#step-how .cut')
+    page.fill('#first', first); page.fill('#last', last); page.fill('#phone', phone); page.fill('#email', email)
+    page.check('#ok'); page.click('#send')
     return page, errors
 
 try:
     time.sleep(2)
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
-        page, errors = sign_up(browser, 'Zo\u00eb', 'r', '(512) 555-0199', 'zoe@example.org', ['January 19', 'January 29'], '?from=linkedin')
+        page, errors = sign_up(browser, 'Zo\u00eb', 'r', '(512) 555-0199', 'zoe@example.org', ['data-centers', 'jobs'], '?from=linkedin')
         page.wait_for_selector('#step-in:not([hidden])')
         assert "You're in, Zo\u00eb" in page.inner_text('#in-title')
+        assert 'Texts start soon' in page.inner_text('#in-line') and not page.is_visible('#board')
         s = state()
         person = s['tabs']['People'][0]
         assert person['phone_e164'] == '+15125550199' and person['last_initial'] == 'R' and person['source'] == 'linkedin', person
-        assert person['topics'] == 'data-centers, jobs' and person['speak_mode'] == 'either', person
-        assert [r['visit_id'] for r in s['tabs']['Roster']] == ['2027-01-19', '2027-01-29']
+        assert person['topics'] == 'data-centers, jobs' and not person['speak_mode'] and not person['available_dates'], person
+        assert not s['tabs']['Roster'] and not s['events'] and not s['texts']
         shown = page.evaluate('window.CAPITOL.CONSENT_TEXT')
-        assert s['tabs']['Consent'][0]['consent_text'] == shown == ' '.join(shown.split())
-        # 9:30 AM and 4:00 PM in Austin.
-        assert [e['start'] for e in s['events']] == ['2027-01-19T15:30:00.000Z', '2027-01-29T22:00:00.000Z'], s['events']
-        assert all(not e['guestsCanSeeGuests'] for e in s['events'])
+        assert s['tabs']['Consent'][0]['consent_text'] == shown == ' '.join(shown.split()) and 'Up to 15 texts a month' in shown
         assert len(s['mail']) == 1 and not s['tabs']['Problems'] and not s['tabs']['TextLog']
 
-        # No email: saved, no invite, and the page does not promise one.
-        page, more = sign_up(browser, 'Luis', 'T', '512 555 0188', '', ['February 2'])
+        # The page shows the approved bills from the Sheet and none of the others.
+        page.click('#step-in [data-go=bills]'); page.wait_for_selector('.bill-row')
+        ids = {r.inner_text() for r in page.locator('.bill-no').all()}
+        rows = s['tabs']['Bills']
+        assert ids == {r['bill_id'] for r in rows if r['approval'] == 'approved'} and len(ids) < len(rows), ids
+        page.click('.bill-row'); page.wait_for_selector('#step-bill:not([hidden])')
+        row = next(r for r in rows if r['bill_id'] == page.inner_text('#bill-id'))
+        assert page.inner_text('#bill-summary') == row['summary_plain'] and page.get_attribute('#bill-url', 'href') == row['bill_url']
+
+        # Texts on: a hello goes out at sign-up, and the page says so.
+        urllib.request.urlopen(urllib.request.Request(URL + '/__set', data=json.dumps({'texts_live': 'yes'}).encode(), method='POST'))
+        page, more = sign_up(browser, 'Luis', 'T', '512 555 0188', '', ['education'])
         page.wait_for_selector('#step-in:not([hidden])')
-        assert 'invite' not in page.inner_text('#step-in').lower()
-        assert len(state()['events']) == 2 and len(state()['tabs']['People']) == 2
+        assert 'Watch for a hello' in page.inner_text('#in-line') and page.is_visible('#board')
+        texts = state()['texts']
+        assert len(texts) == 1 and 'Education' in texts[0]['Body'] and 'STOP' in texts[0]['Body'] and len(texts[0]['Body']) < 320, texts
+        assert len(state()['tabs']['People']) == 2
 
         # A web address as a name is stopped with a plain message, and nothing is saved.
-        page, even_more = sign_up(browser, 'win at bit.ly', 'x', '512 555 0177', 'a@example.org', ['February 2'])
+        page, even_more = sign_up(browser, 'win at bit.ly', 'x', '512 555 0177', 'a@example.org', ['jobs'])
         page.wait_for_function("document.getElementById('err-first_name').textContent !== ''")
         assert len(state()['tabs']['People']) == 2
         assert not (errors + more + even_more)

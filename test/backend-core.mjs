@@ -17,6 +17,17 @@ test('consent text, version and topic ids match site/config.js', () => {
   assert.deepEqual(core.TOPICS.map((t) => t.id), Array.from(window.CAPITOL.TOPICS, (t) => t.id));
 });
 
+test('topic labels match site/config.js', () => {
+  const window = {};
+  vm.runInNewContext(read('../site/config.js'), { window });
+  assert.deepEqual(core.TOPICS.map((t) => t.label), Array.from(window.CAPITOL.TOPICS, (t) => t.label));
+});
+
+test('consent words and version are the ones in the contract', () => {
+  assert.equal(core.CONSENT_VERSION, '2026-12-31');
+  assert.ok(read('../docs/education-first.md').includes('`' + core.CONSENT_TEXT + '`'));
+});
+
 test('dist/Code.gs is current and has no module line', () => {
   const dist = read('../backend/dist/Code.gs');
   assert.equal(dist, build());
@@ -29,7 +40,7 @@ test('manifest has the required settings and scopes', () => {
   assert.equal(m.timeZone, 'America/Chicago');
   assert.deepEqual(m.webapp, { executeAs: 'USER_DEPLOYING', access: 'ANYONE_ANONYMOUS' });
   assert.deepEqual(m.oauthScopes.map((s) => s.split('/auth/')[1]).sort(), [
-    'calendar', 'script.container.ui', 'script.external_request', 'script.send_mail', 'spreadsheets.currentonly', 'userinfo.email'
+    'script.container.ui', 'script.external_request', 'script.scriptapp', 'script.send_mail', 'spreadsheets.currentonly', 'userinfo.email'
   ]);
 });
 

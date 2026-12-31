@@ -5,24 +5,24 @@ var CALENDAR_NAME = 'Capitol visits';
 var ORG_NAME = 'Intentional Data Collective';
 
 // Must match site/config.js word for word (a test checks).
-var CONSENT_VERSION = '2026-12-22';
-var CONSENT_TEXT = 'Yes, Intentional Data Collective can text me about my topics and Capitol visits. Up to 5 texts per visit. Msg and data rates may apply. Reply STOP to opt out, HELP for help.';
+var CONSENT_VERSION = '2026-12-31';
+var CONSENT_TEXT = 'Yes, Intentional Data Collective can text me about AI policy, including bills in my topics and ways I can take part. Up to 15 texts a month. Msg and data rates may apply. Reply STOP to opt out, HELP for help.';
 
 var TOPICS = [
-  { id: 'data-centers', tracker: 'Data centers' },
-  { id: 'surveillance', tracker: 'Surveillance, license plate readers and automated enforcement' },
-  { id: 'education', tracker: 'Education' },
-  { id: 'pricing', tracker: 'Algorithmic pricing and rent' },
-  { id: 'elections', tracker: 'Elections, synthetic media and provenance' },
-  { id: 'health-care', tracker: 'Health care' },
-  { id: 'jobs', tracker: 'Employment and workforce' },
-  { id: 'kids-online', tracker: 'Online safety and minors' },
-  { id: 'state-ai', tracker: 'State agency AI governance and oversight' },
-  { id: 'labels', tracker: 'Consumer disclosure, labeling and AI vendor contracts' },
-  { id: 'high-risk', tracker: 'AI safety, high-risk systems and incident reporting' },
-  { id: 'driverless', tracker: 'Autonomous vehicles' },
-  { id: 'insurance', tracker: 'Insurance and financial services' },
-  { id: 'checking-ai', tracker: 'Evaluation, audit and accountability (any topic)' }
+  { id: 'data-centers', label: 'Data centers', tracker: 'Data centers' },
+  { id: 'surveillance', label: 'Surveillance and plate readers', tracker: 'Surveillance, license plate readers and automated enforcement' },
+  { id: 'education', label: 'Education', tracker: 'Education' },
+  { id: 'pricing', label: 'Pricing and rent', tracker: 'Algorithmic pricing and rent' },
+  { id: 'elections', label: 'Elections and deepfakes', tracker: 'Elections, synthetic media and provenance' },
+  { id: 'health-care', label: 'Health care', tracker: 'Health care' },
+  { id: 'jobs', label: 'Jobs', tracker: 'Employment and workforce' },
+  { id: 'kids-online', label: 'Kids online', tracker: 'Online safety and minors' },
+  { id: 'state-ai', label: 'How the state uses AI', tracker: 'State agency AI governance and oversight' },
+  { id: 'labels', label: "Knowing when it's AI", tracker: 'Consumer disclosure, labeling and AI vendor contracts' },
+  { id: 'high-risk', label: 'High-risk AI', tracker: 'AI safety, high-risk systems and incident reporting' },
+  { id: 'driverless', label: 'Driverless cars', tracker: 'Autonomous vehicles' },
+  { id: 'insurance', label: 'Insurance', tracker: 'Insurance and financial services' },
+  { id: 'checking-ai', label: 'Checking AI', tracker: 'Evaluation, audit and accountability (any topic)' }
 ];
 
 var SPEAK_MODES = ['hearing', 'office', 'either'];
@@ -34,6 +34,22 @@ var RATE_LIMIT = 60;
 var RATE_WINDOW_SECONDS = 600;
 var REQUEST_MEMORY_SECONDS = 600;
 var TEST_PHONE = '+15125550142';
+var DEFAULT_SITE_URL = 'https://aipolicy.intentionaldata.org';
+
+// A bill goes out as these three texts, in this order.
+var TEXT_KINDS = ['bill_plain', 'who_it_affects', 'who_wrote'];
+var BODY_PREFIX = ORG_NAME + ': ';
+var SEND_DAYS = [1, 3, 5];
+// Texts go from 10:00 until 13:59, so a run that is cut short can finish the next hour.
+var SEND_FROM_HOUR = 10;
+var SEND_UNTIL_HOUR = 14;
+// Apps Script stops a run at 6 minutes, so stop on our own terms first.
+var SEND_BUDGET_MS = 270000;
+var MAX_FAILURES_IN_A_ROW = 3;
+var WELCOME_GAP_DAYS = 31;
+var BILLS_CACHE_SECONDS = 300;
+// Twilio's code for a number that replied STOP.
+var STOPPED_STATUS = 'error 21610';
 
 var TABS = [
   { name: 'People', headers: ['person_id', 'first_name', 'last_initial', 'phone_e164', 'email', 'speak_mode', 'zip', 'topics', 'available_dates', 'source', 'created_at', 'status', 'visits_attended', 'last_active_at'] },
@@ -42,21 +58,27 @@ var TABS = [
   { name: 'Roster', headers: ['visit_id', 'person_id', 'state', 'held_at', 'matched_at', 'replied_at', 'calendar_invite_id', 'wants_support_call', 'going_with'] },
   { name: 'TextLog', headers: ['text_id', 'direction', 'phone_e164', 'body', 'twilio_sid', 'status', 'at'] },
   { name: 'Settings', headers: ['key', 'value', 'what_it_does'] },
-  { name: 'Problems', headers: ['at', 'where', 'person_id', 'what_happened', 'fixed'] }
+  { name: 'Problems', headers: ['at', 'where', 'person_id', 'what_happened', 'fixed'] },
+  { name: 'Bills', headers: ['bill_id', 'topic', 'priority', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url', 'history_url', 'text_version', 'approval', 'approved_at', 'note'] },
+  { name: 'BillTexts', headers: ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'approval', 'approved_at', 'note'] },
+  { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] }
 ];
 
 // Columns kept as plain text so the Sheet cannot turn them into dates, numbers or formulas.
 var TEXT_COLUMNS = ['person_id', 'first_name', 'last_initial', 'phone_e164', 'email', 'speak_mode', 'zip', 'topics',
   'available_dates', 'source', 'status', 'consent_text_version', 'consent_text', 'page_url', 'visit_id', 'date', 'type',
   'start_time', 'end_time', 'meeting_point', 'default_bill_id', 'default_legislator_id', 'meeting_list', 'state',
-  'calendar_invite_id', 'going_with', 'text_id', 'direction', 'body', 'twilio_sid', 'key', 'value', 'where', 'what_happened'];
+  'calendar_invite_id', 'going_with', 'text_id', 'direction', 'body', 'twilio_sid', 'key', 'value', 'where', 'what_happened',
+  'bill_id', 'topic', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url',
+  'history_url', 'text_version', 'approval', 'note', 'kind', 'source_url', 'source_excerpt'];
 
 var SETTINGS_DEFAULTS = [
   ['texts_live', 'no', 'yes sends real text messages through Twilio'],
   ['require_email', 'no', 'yes makes email required on the sign-up page'],
   ['calendar_id', '', 'The Capitol visits calendar. Setup fills this in'],
-  ['site_url', 'https://capitol.intentionaldata.org', 'Where the sign-up page lives'],
-  ['help_email', '', 'Replies to confirmation emails go here']
+  ['site_url', DEFAULT_SITE_URL, 'Where the sign-up page lives'],
+  ['help_email', '', 'Replies to confirmation emails go here'],
+  ['visits_open', 'no', 'yes brings back Capitol visit sign-up']
 ];
 
 function seedVisits() {
@@ -141,7 +163,8 @@ function looksLikeName(s) {
 }
 
 // Returns { value: cleanData } or { error: answer }.
-function validateSignup(data, requireEmail) {
+// Until visits open, the speaking choice and dates are not asked for, so they are not read.
+function validateSignup(data, requireEmail, visitsOpen) {
   function bad(code, field) { return { error: fail(code, field) }; }
 
   if (typeof data.requestId !== 'string' || !/^[A-Za-z0-9_\-]{8,100}$/.test(data.requestId)) return bad('bad_request');
@@ -167,17 +190,20 @@ function validateSignup(data, requireEmail) {
   if (!topics || topics.length < 1 || topics.length > MAX_TOPICS ||
       !topics.every(function (t) { return known.indexOf(t) !== -1; })) return bad('topics', 'topics');
 
-  if (SPEAK_MODES.indexOf(data.speakMode) === -1) return bad('speak_mode', 'speakMode');
-
-  var visitIds = Array.isArray(data.visitIds) && data.visitIds.length <= 100 ? uniqueStrings(data.visitIds) : null;
-  if (!visitIds || visitIds.length < 1) return bad('dates', 'visitIds');
+  var speakMode = '', visitIds = [];
+  if (visitsOpen) {
+    if (SPEAK_MODES.indexOf(data.speakMode) === -1) return bad('speak_mode', 'speakMode');
+    speakMode = data.speakMode;
+    visitIds = Array.isArray(data.visitIds) && data.visitIds.length <= 100 ? uniqueStrings(data.visitIds) : null;
+    if (!visitIds || visitIds.length < 1) return bad('dates', 'visitIds');
+  }
 
   if (data.consent !== true || data.consentVersion !== CONSENT_VERSION) return bad('consent', 'consent');
 
   return {
     value: {
       requestId: data.requestId, firstName: first, lastInitial: initial, phone: phone, email: email,
-      topics: topics, speakMode: data.speakMode, visitIds: visitIds,
+      topics: topics, speakMode: speakMode, visitIds: visitIds,
       source: cleanSource(data.source), pageUrl: cleanLine(data.pageUrl, 500)
     }
   };
@@ -263,6 +289,186 @@ function eventDescription(meetingPoint) {
     (meetingPoint ? 'Meeting point: ' + meetingPoint : "We'll send the meeting point before your visit.");
 }
 
+// ---------- bills and their texts ----------
+
+function joinWords(list) {
+  return list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
+}
+
+function topicLabels(ids) {
+  return TOPICS.filter(function (t) { return ids.indexOf(t.id) !== -1; })
+    .sort(function (a, b) { return ids.indexOf(a.id) - ids.indexOf(b.id); })
+    .map(function (t) { return t.label; });
+}
+
+function welcomeBillsText(first, topicIds, siteUrl) {
+  function build(about) {
+    return "Hi " + first + ", it's " + ORG_NAME + ". We'll text you about AI bills on " + about +
+      '. Read them any time: ' + (siteUrl || DEFAULT_SITE_URL) + ' Reply STOP to opt out, HELP for help.';
+  }
+  var text = build(joinWords(topicLabels(topicIds)) || 'your topics');
+  return text.length < TEXT_LIMIT ? text : build('your topics');
+}
+
+function billsEmail(first, topicIds, siteUrl, textsLive, needsStart) {
+  var lines = ['Hi ' + first + ',', '',
+    "It's " + ORG_NAME + ". You're signed up to learn about AI bills on " + (joinWords(topicLabels(topicIds)) || 'your topics') + '.', ''];
+  if (needsStart) lines.push('Texts are off for your number. To get them again, text START to the number our texts came from, then sign up again.');
+  else if (textsLive) lines.push("We'll text you on Mondays, Wednesdays and Fridays.");
+  lines.push('Read the bills any time: ' + (siteUrl || DEFAULT_SITE_URL), "In March, we'll invite you to visit the Capitol with us. Coming along is up to you.", '');
+  return { subject: "You're signed up", body: lines.join('\n') };
+}
+
+// Owners type ids by hand, so "hb9001" and "HB 9001" are the same bill.
+function billKey(id) {
+  return String(id === undefined || id === null ? '' : id).replace(/\s+/g, '').toUpperCase();
+}
+
+// A blank priority goes last, never first.
+function priorityNumber(v) {
+  var n = String(v).trim() === '' ? NaN : Number(v);
+  return n >= 1 && Math.floor(n) === n ? n : 999999;
+}
+
+function byPriority(a, b) {
+  if (a.priority !== b.priority) return a.priority - b.priority;
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+}
+
+function isCapitolUrl(url) {
+  return /^https:\/\/capitol\.texas\.gov\/\S*$/.test(String(url));
+}
+
+function isKnownTopic(id) {
+  return TOPICS.some(function (t) { return t.id === id; });
+}
+
+var BILL_ID_PATTERN = /^(HB|SB|HJR|SJR|HCR|SCR|HR|SR) \d+$/;
+var MAX_BILL_TOPICS = 2;
+
+// The id the way the app writes it: "HB 605".
+function billIdText(id) {
+  return billKey(id).replace(/^([A-Z]+)(\d+)$/, '$1 $2');
+}
+
+// The link must be the whole address, so the link to HB 605 does not pass for HB 60.
+function hasLink(body, url) {
+  for (var at = body.indexOf(url); url && at !== -1; at = body.indexOf(url, at + 1)) {
+    if (/^(?:$|[\s,;!?)\]]|\.(?:$|\s))/.test(body.slice(at + url.length))) return true;
+  }
+  return false;
+}
+
+// Returns what is wrong with a text, or '' when it may send.
+function textProblem(text, billUrl) {
+  if (!text) return 'it has no row on BillTexts';
+  if (text.count > 1) return 'it has more than one row on BillTexts';
+  if (text.body.indexOf(BODY_PREFIX) !== 0) return 'it does not start with "' + BODY_PREFIX + '"';
+  if (text.body.length >= TEXT_LIMIT) return 'it is ' + text.body.length + ' characters and must be under ' + TEXT_LIMIT;
+  if (!hasLink(text.body, billUrl)) return "it does not have the bill's own bill_url in it";
+  if (!text.sourceUrl) return 'it has no source_url';
+  if (!text.sourceExcerpt) return 'it has no source_excerpt';
+  return '';
+}
+
+// The one place that decides what a person gets next.
+// bills: [{ key, id, topics, priority, url, approved, hold }]. texts: by key + '|' + kind. had: by key, then kind.
+// Returns null when there is nothing left. "wait" means the next text is known but may not send yet.
+function chooseText(topics, bills, texts, had) {
+  var mine = bills.filter(function (b) {
+    // A bill on hold is passed over, so no one waits behind it. They pick it back up if it is approved again.
+    return !b.hold && b.topics.some(function (t) { return topics.indexOf(t) !== -1; });
+  }).sort(byPriority);
+  function count(b) {
+    return TEXT_KINDS.filter(function (k) { return had[b.key] && had[b.key][k]; }).length;
+  }
+  // Finish the bill they are on before starting another.
+  var bill = mine.filter(function (b) { var n = count(b); return n > 0 && n < TEXT_KINDS.length; })[0] ||
+    mine.filter(function (b) { return b.approved && count(b) === 0; })[0];
+  if (!bill) return null;
+  var kind = TEXT_KINDS.filter(function (k) { return !(had[bill.key] && had[bill.key][k]); })[0];
+  var text = texts[bill.key + '|' + kind];
+  var choice = { billId: bill.id, key: bill.key, kind: kind, body: text ? text.body : '', wait: '', problem: '' };
+  if (!bill.approved || (text && !text.approved)) choice.wait = 'approval';
+  else if ((choice.problem = textProblem(text, bill.url))) choice.wait = 'rule';
+  return choice;
+}
+
+function weekday(date) {
+  return new Date(date + 'T12:00:00Z').getUTCDay();
+}
+
+// date and hour are Austin wall time.
+function inSendWindow(date, hour) {
+  return SEND_DAYS.indexOf(weekday(date)) !== -1 && hour >= SEND_FROM_HOUR && hour < SEND_UNTIL_HOUR;
+}
+
+function nextSendDate(date, hour) {
+  var t = Date.parse(date + 'T12:00:00Z') + (hour >= SEND_UNTIL_HOUR ? 86400000 : 0);
+  while (SEND_DAYS.indexOf(new Date(t).getUTCDay()) === -1) t += 86400000;
+  return new Date(t).toISOString().slice(0, 10);
+}
+
+// Compares versions like 2, 10, 2027-01-05 or 2027-01-05.2 by their numbers.
+function newerVersion(a, b) {
+  var x = String(a).match(/\d+|\D+/g) || [], y = String(b).match(/\d+|\D+/g) || [];
+  for (var i = 0; i < Math.max(x.length, y.length); i++) {
+    if (x[i] === y[i]) continue;
+    if (x[i] === undefined) return false;
+    if (y[i] === undefined) return true;
+    if (/^\d/.test(x[i]) && /^\d/.test(y[i])) {
+      if (+x[i] !== +y[i]) return +x[i] > +y[i];
+    } else return x[i] > y[i];
+  }
+  return false;
+}
+
+// Used by the build, so a bad entry never reaches the Sheet. Returns a list of what is wrong.
+function checkBillSeed(list) {
+  if (!Array.isArray(list)) return ['bills.json must be an array'];
+  var errors = [], seen = Object.create(null);
+  list.forEach(function (bill, n) {
+    var name = bill && typeof bill.bill_id === 'string' && bill.bill_id.trim() ? bill.bill_id : 'entry ' + (n + 1);
+    function bad(what) { errors.push(name + ': ' + what); }
+    function words(v, field, max) {
+      if (typeof v !== 'string' || !v.trim()) bad(field + ' is missing');
+      else if (v.length > max) bad(field + ' is longer than ' + max);
+      else if (v.indexOf('\u2014') !== -1) bad(field + ' has an em dash');
+    }
+    if (!bill || typeof bill !== 'object') return bad('is not an object');
+    words(bill.bill_id, 'bill_id', 20);
+    if (!BILL_ID_PATTERN.test(bill.bill_id)) bad('bill_id must look like "HB 605"');
+    var key = billKey(bill.bill_id);
+    if (key && seen[key]) bad('is listed twice');
+    seen[key] = true;
+    var topics = Array.isArray(bill.topics) ? bill.topics : [];
+    if (topics.length < 1 || topics.length > MAX_BILL_TOPICS) bad('topics must list one or two topic ids');
+    else if (!topics.every(isKnownTopic)) bad('unknown topic');
+    else if (topics[0] === topics[1]) bad('the same topic is listed twice');
+    if (typeof bill.priority !== 'number' || priorityNumber(bill.priority) !== bill.priority) bad('priority must be a whole number from 1');
+    words(bill.title_plain, 'title_plain', 150);
+    words(bill.summary_plain, 'summary_plain', 600);
+    words(bill.who_it_affects_plain, 'who_it_affects_plain', 600);
+    words(bill.author_plain, 'author_plain', 200);
+    words(bill.status_plain, 'status_plain', 200);
+    words(String(bill.text_version === undefined ? '' : bill.text_version), 'text_version', 40);
+    ['bill_url', 'history_url'].forEach(function (f) {
+      if (!isCapitolUrl(bill[f])) bad(f + ' must start with https://capitol.texas.gov/');
+    });
+    TEXT_KINDS.forEach(function (kind) {
+      var t = bill.texts && bill.texts[kind];
+      if (!t) return bad('texts.' + kind + ' is missing');
+      words(t.body, kind + ' body', TEXT_LIMIT - 1);
+      words(t.source_url, kind + ' source_url', 500);
+      words(t.source_excerpt, kind + ' source_excerpt', 2000);
+      if (typeof t.body !== 'string') return;
+      if (t.body.indexOf(BODY_PREFIX) !== 0) bad(kind + ' body must start with "' + BODY_PREFIX + '"');
+      if (isCapitolUrl(bill.bill_url) && !hasLink(t.body, bill.bill_url)) bad(kind + ' body must contain the bill_url');
+    });
+  });
+  return errors;
+}
+
 // Problems rows must not carry anyone's details, even inside an error message.
 function scrubMessage(message) {
   return String(message)
@@ -272,4 +478,4 @@ function scrubMessage(message) {
     .slice(0, 200);
 }
 
-if (typeof module !== 'undefined') module.exports = { TIME_ZONE, CALENDAR_NAME, CONSENT_VERSION, CONSENT_TEXT, TOPICS, TABS, TEXT_COLUMNS, SETTINGS_DEFAULTS, MAX_BODY_BYTES, TEXT_LIMIT, TEST_PHONE, seedVisits, parseYes, utf8Length, normalizePhone, safeCell, cleanSource, looksLikeName, validateSignup, mergeTopics, parseDateText, parseTimeText, shortDate, clockTime, welcomeText, confirmationEmail, eventTitle, eventDescription, scrubMessage };
+if (typeof module !== 'undefined') module.exports = { TIME_ZONE, CALENDAR_NAME, CONSENT_VERSION, CONSENT_TEXT, TOPICS, TABS, TEXT_COLUMNS, SETTINGS_DEFAULTS, MAX_BODY_BYTES, TEXT_LIMIT, TEST_PHONE, seedVisits, parseYes, utf8Length, normalizePhone, safeCell, cleanSource, looksLikeName, validateSignup, mergeTopics, parseDateText, parseTimeText, shortDate, clockTime, welcomeText, confirmationEmail, eventTitle, eventDescription, scrubMessage, TEXT_KINDS, BODY_PREFIX, joinWords, welcomeBillsText, billsEmail, billKey, billIdText, BILL_ID_PATTERN, hasLink, priorityNumber, isCapitolUrl, textProblem, chooseText, inSendWindow, nextSendDate, newerVersion, checkBillSeed };
