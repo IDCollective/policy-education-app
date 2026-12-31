@@ -431,6 +431,20 @@ function textProblem(text, billUrl, billId, siteUrl) {
   return '';
 }
 
+// Takes turns across the topics a person picked, so a topic with many bills never crowds out the others.
+// Inside a topic, bills go in priority order. "waiting" and "started" are already sorted by priority.
+function nextBill_(topics, waiting, started) {
+  var best = null, fewest = Infinity;
+  waiting.forEach(function (b) {
+    b.topics.forEach(function (t) {
+      if (topics.indexOf(t) === -1) return;
+      var had = started.filter(function (s) { return s.topics.indexOf(t) !== -1; }).length;
+      if (had < fewest) { fewest = had; best = b; }
+    });
+  });
+  return best;
+}
+
 // The one place that decides what a person gets next.
 // bills: [{ key, id, topics, priority, url, approved, hold }]. texts: by key + '|' + kind. had: by key, then kind.
 // Returns null when there is nothing left. "wait" means the next text is known but may not send yet.
@@ -444,7 +458,7 @@ function chooseText(topics, bills, texts, had, siteUrl) {
   }
   // Finish the bill they are on before starting another.
   var bill = mine.filter(function (b) { var n = count(b); return n > 0 && n < TEXT_KINDS.length; })[0] ||
-    mine.filter(function (b) { return b.approved && count(b) === 0; })[0];
+    nextBill_(topics, mine.filter(function (b) { return b.approved && count(b) === 0; }), mine.filter(function (b) { return count(b) > 0; }));
   if (!bill) return null;
   var kind = TEXT_KINDS.filter(function (k) { return !(had[bill.key] && had[bill.key][k]); })[0];
   var text = texts[bill.key + '|' + kind];

@@ -10,7 +10,7 @@ Education comes first everywhere: the address (aipolicy.intentionaldatacollectiv
 
 - Mondays, Wednesdays and Fridays, starting at 10am Austin time. At most one text per person per send day.
 - One bill at a time per person, three texts per bill, in this order: `bill_plain`, `who_it_affects`, `who_wrote`. Then the next bill.
-- A person's next bill is the approved bill in one of their topics with the lowest `priority` number that they have not started. Ties break by bill_id. When they have had them all, nothing sends.
+- A person's next bill comes from whichever of their topics they have had the fewest bills in, so topics take turns. Inside a topic it is the approved bill with the lowest `priority` number that they have not started. Ties break by bill_id. When they have had them all, nothing sends.
 - That is at most 14 texts in any month plus one welcome text, so the consent says up to 15 a month.
 - Nothing sends unless `texts_live` is yes, the person's status is active, the bill is approved and that exact text is approved. If the person's next text is not approved, they wait. Never skip ahead to a later text of the same bill.
 

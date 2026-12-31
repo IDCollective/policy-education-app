@@ -49,7 +49,7 @@ Before a bill's fifth text goes out, check that "where it stands" is still true.
 
 Some bills are nearly the same as others. We teach one and list the rest in its `matches` column. A hearing on any of them texts the people following the one we teach, and the text says which bill it is.
 
-You don't have to approve every bill at once. People get one bill a week, in the order of the priority column, so the first few in each topic are enough to start.
+You don't have to approve every bill at once. People get one bill a week. If they picked several topics, the topics take turns, and inside a topic bills go in the order of the priority column. So the first few in each topic are enough to start. Every topic needs at least one approved bill, or people who pick only that topic get no lessons.
 
 Something went wrong: look in the Problems tab.
 

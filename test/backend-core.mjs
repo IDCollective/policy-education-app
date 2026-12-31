@@ -95,3 +95,20 @@ test('problem messages lose emails, numbers and quoted values', () => {
   const s = core.scrubMessage('bad "Maria" for a.b@example.com at +1 (512) 555-0142');
   assert.ok(!/Maria|example|555/.test(s), s);
 });
+
+test('people who pick several topics get them in turns, by priority inside each', () => {
+  const b = (id, priority, ...topics) => ({ key: core.billKey(id), id, topics, priority, url: 'https://capitol.texas.gov/x.htm', approved: true, hold: false });
+  const bills = [b('HB 1', 1, 'data-centers'), b('HB 2', 2, 'data-centers'), b('HB 3', 3, 'data-centers'), b('HB 4', 40, 'surveillance'), b('HB 5', 41, 'surveillance'), b('HB 6', 50, 'health-care')];
+  const order = (topics) => {
+    const had = {}, out = [];
+    for (let next; (next = core.chooseText(topics, bills, {}, had, '')); ) {
+      had[next.key] = Object.fromEntries(core.TEXT_KINDS.map((k) => [k, true]));
+      out.push(next.billId);
+    }
+    return out;
+  };
+  assert.deepEqual(order(['data-centers', 'surveillance', 'health-care']), ['HB 1', 'HB 4', 'HB 6', 'HB 2', 'HB 5', 'HB 3']);
+  assert.deepEqual(order(['data-centers']), ['HB 1', 'HB 2', 'HB 3']);
+  assert.deepEqual(order(['surveillance', 'jobs']), ['HB 4', 'HB 5']);
+  assert.deepEqual(order(['jobs']), []);
+});
