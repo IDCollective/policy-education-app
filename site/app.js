@@ -14,11 +14,12 @@
   document.querySelectorAll('[data-consent]').forEach((el) => { el.textContent = cfg.CONSENT_TEXT; });
   if (!document.getElementById('app')) return;
 
-  const STEPS = ['start', 'support', 'topics', 'pick', 'how', 'texts', 'you', 'in', 'bills', 'bill', 'hearings', 'basics'];
+  const STEPS = ['start', 'support', 'topics', 'pick', 'how', 'texts', 'you', 'in', 'bills', 'bill', 'hearings', 'act', 'basics'];
   const STORE = 'capitol-answers';
   const TIMEOUT_MS = 20000;
   const MINE = 'capitol-my-topics';
   const MY_BILLS = 'capitol-my-bills';
+  const FINISHED_BILLS = 'capitol-finished-bills';
   const PER_TOPIC = 3;
   const SHOW_FIRST = 6;
   const SAVED_BILLS = 'capitol-bills';
@@ -80,6 +81,9 @@
   let sending = false;
   let currentStep = null;
   let currentBill = null;
+  let actBills = '';
+  let report = null;
+  let telling = false;
   let flapTimer = null;
   let installPrompt = null;
 
@@ -178,16 +182,37 @@
     return null;
   }
 
+  // The text that says someone finished carries those bills, like #next/HB-605.SB-293, and opens the page for acting on them.
+  function fromFinishText(asked) {
+    if (!/^next(\/|$)/.test(asked)) return asked;
+    const ids = billIds(asked.slice(5));
+    const before = savedIds(FINISHED_BILLS);
+    keep('localStorage', FINISHED_BILLS, before.concat(ids.filter((id) => !before.includes(id))));
+    const to = 'act' + (ids.length ? '/' + ids.map(slug).join('.') : '');
+    window.history.replaceState(null, '', '#' + to);
+    return to;
+  }
+
+  const billIds = (text) => text.split('.').map((s) => s.toUpperCase().replace('-', ' ')).filter((id, i, all) => /^[HS](B|R|JR|CR) \d{1,5}$/.test(id) && all.indexOf(id) === i).slice(0, 20);
+
+  function savedIds(name) {
+    const list = read('localStorage', name);
+    return Array.isArray(list) ? list.filter((id) => typeof id === 'string') : [];
+  }
+
   function route(moveFocus) {
-    const asked = window.location.hash.slice(1);
+    const asked = fromFinishText(window.location.hash.slice(1));
     const name = asked.split('/')[0];
     takeTopicsFromAddress(asked);
     const wanted = STEPS.includes(name) ? name : installed() && !asked ? 'bills' : 'start';
     const step = firstMissing(wanted) || wanted;
     const billId = step === 'bill' ? asked.slice(5) : null;
-    const hash = step === 'bills' ? billsHash() : step === 'bill' ? '#' + asked : '#' + step;
+    const hash = step === 'bills' ? billsHash() : step === 'bill' || step === 'act' ? '#' + asked : '#' + step;
     if (hash !== window.location.hash && (asked || step === 'bills')) window.history.replaceState(null, '', hash);
-    if (step !== currentStep || billId !== currentBill) show(step, billId, moveFocus);
+    const forBills = step === 'act' ? asked.slice(4) : '';
+    const moved = forBills !== actBills;
+    actBills = forBills;
+    if (step !== currentStep || billId !== currentBill || (step === 'act' && moved)) show(step, billId, moveFocus);
   }
 
   function show(step, billId, moveFocus) {
@@ -200,6 +225,7 @@
     if (step === 'bills') renderBills();
     if (step === 'bill') renderBill();
     if (step === 'hearings') renderHearings();
+    if (step === 'act') renderAct(true);
     if (moveFocus) $('step-' + step).querySelector('h1').focus({ preventScroll: true });
   }
 
@@ -265,9 +291,10 @@
 
   // A bill can sit in two topics. It shows under the first one this person chose, the same way the texts work.
   function pickGroups() {
+    const finished = savedIds(FINISHED_BILLS);
     return answers.topics.map((id) => {
       const i = cfg.TOPICS.findIndex((t) => t.id === id);
-      return { id: id, label: cfg.TOPICS[i].label, icon: i, bills: billsState.list.filter((b) => b.topics.find((t) => answers.topics.includes(t)) === id) };
+      return { id: id, label: cfg.TOPICS[i].label, icon: i, bills: billsState.list.filter((b) => !finished.includes(b.id) && b.topics.find((t) => answers.topics.includes(t)) === id) };
     });
   }
 
@@ -318,7 +345,7 @@
     title.append(topicIcon(group.icon), el('span', '', group.label));
     section.append(title);
     if (!group.bills.length) {
-      section.append(el('p', 'none', "We're still working on these. We'll pick for you when they're ready."));
+      section.append(el('p', 'none', 'Nothing new here yet. We\'ll pick for you when more bills are ready.'));
       return section;
     }
     const count = el('p', 'pick-count');
@@ -358,6 +385,7 @@
     const none = !billsState.list.length;
     $('pick-status').textContent = !none ? '' : billsState.status === 'loading' ? 'Loading the bills.'
       : "We couldn't load the bills, so we'll pick for you. You can change them any time.";
+    $('past-note').hidden = none || !savedIds(FINISHED_BILLS).length;
     $('picks').replaceChildren(...(none ? [] : pickGroups().map(pickSection)));
     paintPicks();
   }
@@ -471,6 +499,7 @@
     if (currentStep === 'bills') renderBills();
     if (currentStep === 'bill') renderBill();
     if (currentStep === 'hearings') renderHearings();
+    if (currentStep === 'act') renderAct(false);
   }
 
   function billsMessage() {
@@ -495,10 +524,7 @@
     return order.filter((g) => g.bills.length || g.mine);
   }
 
-  function myBills() {
-    const list = read('localStorage', MY_BILLS);
-    return Array.isArray(list) ? list : [];
-  }
+  const myBills = () => savedIds(MY_BILLS);
 
   function billRow(bill) {
     const link = el('a', 'bill-row');
@@ -506,7 +532,7 @@
     link.append(el('span', 'bill-name', bill.title), el('span', 'bill-no', bill.id));
     const total = lessonsOf(bill).length;
     const done = doneDays(bill).length;
-    const facts = myBills().includes(bill.id) ? ['You follow this'] : [];
+    const facts = savedIds(FINISHED_BILLS).includes(bill.id) ? ['You finished this by text'] : myBills().includes(bill.id) ? ['You follow this'] : [];
     if (hearingsFor(bill).length) facts.push('Hearing ' + longDate(hearingsFor(bill)[0].date));
     if (total) facts.push(done >= total ? 'Finished' : done ? done + ' of ' + total + ' lessons done' : total + ' lessons');
     if (facts.length) link.append(el('span', 'bill-facts', facts.join('. ')));
@@ -667,8 +693,12 @@
       const p = el('p');
       const link = el('a', '', 'See every way to speak up');
       link.href = '#hearings';
+      const act = el('a', '', 'Take action, and tell us what you did');
+      act.href = '#act/' + slug(bill.id);
+      const more = el('p');
+      more.append(act);
       p.append(link);
-      parts.push(p);
+      parts.push(more, p);
     }
     if (isCapitol(data.source)) {
       const p = el('p', 'source', 'Where this comes from: ');
@@ -796,6 +826,105 @@
     const list = upcoming();
     $('hearing-list').replaceChildren(...(list.length ? list.map((h) => hearingCard(h))
       : [el('p', '', "No hearings on our bills yet. If you get hearing alerts, we'll text you when we find one on a bill you follow.")]));
+  }
+
+  // ---------- taking action ----------
+
+  // The bills in the address come first. Without any, the ones they follow or finished, and then every bill.
+  function actChoices() {
+    const named = billIds(actBills);
+    const mine = named.length ? named : myBills().concat(savedIds(FINISHED_BILLS));
+    const some = billsState.list.filter((b) => mine.includes(b.id));
+    return some.length ? some : billsState.list;
+  }
+
+  const actBill = () => billsState.list.find((b) => b.id === $('act-bill').value) || null;
+
+  function renderAct(fresh) {
+    const list = actChoices();
+    const named = billIds(actBills);
+    const finished = savedIds(FINISHED_BILLS);
+    const was = $('act-bill').value;
+    $('act-title').textContent = named.length && named.every((id) => finished.includes(id)) ? 'You finished your bills!' : 'Take action';
+    $('act-status').textContent = billsMessage();
+    $('act-body').hidden = !list.length;
+    $('act-bill').replaceChildren(...list.map((b) => { const o = el('option', '', b.id + ': ' + b.title); o.value = b.id; return o; }));
+    if (!fresh && list.some((b) => b.id === was)) $('act-bill').value = was;
+    if (fresh) { $('did-thanks').textContent = ''; $('err-did').textContent = ''; }
+    paintWays();
+  }
+
+  function way(title, words, links) {
+    const body = el('dd', '', words + ' ');
+    links.forEach((link) => body.append(link, ' '));
+    return [el('dt', '', title), body];
+  }
+
+  function paintWays() {
+    const bill = actBill();
+    if (!bill) return;
+    const house = bill.id[0] === 'H';
+    const speak = el('a', '', 'Every way to speak up');
+    speak.href = '#hearings';
+    const page = (lessonsOf(bill).find((l) => l.day === 3) || { data: {} }).data.source;
+    const next = hearingsFor(bill)[0];
+    $('act-ways').replaceChildren(
+      ...way('Call or write your lawmakers', "You could start with: \u201cHi, I live in [your city] and I'm reaching out about " + bill.id + ". Here's how it would touch my life.\u201d A few honest sentences are enough.",
+        [outLink('Find your lawmakers', 'https://wrm.capitol.texas.gov/home')]),
+      ...way('Write to who filed it', (bill.author ? bill.author.replace(/\.$/, '') + '. ' : '') + 'Tell their office what the bill would mean for you.',
+        page && isCapitol(page) && !page.includes('capitol.texas.gov') ? [outLink('Open their official page', page)] : []),
+      ...way('Speak up at a hearing', next ? 'The next one is ' + longDate(next.date) + ' at ' + clock(next.time) + (next.later ? ' or later' : '') + '. ' + (next.chamber === 'House' ? 'You can comment from home too.' : '')
+        : 'None is set for this bill that we know of. ' + (house ? 'When it gets a House hearing, you can also comment from home.' : ''), [speak]),
+      ...way('Talk about it', 'Tell one person what you learned, or send them the bill.', []));
+  }
+
+  function buildDid() {
+    cfg.ACTIONS.forEach((action) => {
+      const label = el('label', 'choice');
+      const box = el('span', 'box');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.dataset.id = action.id;
+      input.addEventListener('change', () => { $('did-thanks').textContent = ''; $('err-did').textContent = ''; paintDid(); });
+      box.append(input, svg('svg', { 'aria-hidden': 'true', width: 52, height: 48, viewBox: '0 0 52 48' }, [stroke('M10 28 L21 39 L47 6', '#E87722', 7)]));
+      const words = el('span', 'choice-words');
+      words.append(el('strong', '', action.label));
+      label.append(box, words);
+      $('did').appendChild(label);
+    });
+  }
+
+  const didThese = () => Array.from($('did').querySelectorAll('input:checked'), (i) => i.dataset.id);
+
+  function paintDid() {
+    $('did-send').disabled = telling || !didThese().length;
+    $('did-send').textContent = telling ? 'Sending' : didThese().length ? 'Tell us' : 'Check what you did';
+  }
+
+  async function tell(event) {
+    event.preventDefault();
+    const bill = actBill();
+    if (telling || !bill || !didThese().length) return;
+    const body = { action: 'did', billId: bill.id, did: didThese(), note: value('did-note'), website: $('did-website').value };
+    const key = JSON.stringify(body);
+    // The same answer sent twice is saved once.
+    if (!report || report.key !== key) report = { key: key, id: newId() };
+    telling = true;
+    $('err-did').textContent = '';
+    paintDid();
+    let data = null;
+    try {
+      data = await requestJson(cfg.ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ requestId: report.id }, body)) });
+    } catch (e) { /* network, timeout or unreadable answer */ }
+    telling = false;
+    if (data && data.ok === true) {
+      report = null;
+      $('did-form').reset();
+      $('did-thanks').textContent = 'Thank you. We saved what you did on ' + bill.id + '. Did something on another bill? Choose it at the top and tell us too.';
+    } else {
+      $('err-did').textContent = TRY_AGAIN;
+    }
+    paintDid();
   }
 
   // ---------- contact details ----------
@@ -1136,7 +1265,7 @@
 
   async function share(event) {
     const status = event.currentTarget.parentNode.querySelector('[data-share-status]');
-    const bill = currentStep === 'bill' ? openBill() : null;
+    const bill = currentStep === 'bill' ? openBill() : currentStep === 'act' ? actBill() : null;
     const url = window.location.origin + window.location.pathname + (bill ? '#bill/' + slug(bill.id) : '');
     if (navigator.share) {
       try { await navigator.share({ title: bill ? bill.id + ': ' + bill.title : 'AI policy, in plain words', url: url }); return; }
@@ -1165,6 +1294,8 @@
       $(FIELD_INPUTS[code]).addEventListener('change', paintSend);
     });
     $('form').addEventListener('submit', submit);
+    $('did-form').addEventListener('submit', tell);
+    $('act-bill').addEventListener('change', () => { $('did-thanks').textContent = ''; paintWays(); });
     $('bills-retry').addEventListener('click', () => { loadBills(); $('step-bills').querySelector('h1').focus(); });
     document.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', share));
     window.addEventListener('hashchange', () => route(true));
@@ -1173,6 +1304,8 @@
 
   buildTopics();
   buildChoices();
+  buildDid();
+  paintDid();
   buildConsent();
   listen();
   setUpInstall();

@@ -32,10 +32,16 @@ function handlePost_(e) {
   if (typeof raw !== 'string' || utf8Length(raw) > MAX_BODY_BYTES) return fail('bad_request');
   var data;
   try { data = JSON.parse(raw); } catch (err) { return fail('bad_request'); }
-  if (!data || typeof data !== 'object' || Array.isArray(data) || data.action !== 'signup') return fail('bad_request');
+  if (!data || typeof data !== 'object' || Array.isArray(data) || (data.action !== 'signup' && data.action !== 'did')) return fail('bad_request');
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var settings = readSettings_(ss);
+
+  if (data.action === 'did') {
+    if (data.website) return { ok: true };
+    var report = validateAction(data);
+    return report.error || withLock_(function () { return saveAction_(ss, report.value); });
+  }
 
   // Bots fill the hidden field. Tell them it worked and keep nothing.
   if (data.website !== undefined && data.website !== null && data.website !== '') {
@@ -171,6 +177,27 @@ function withLock_(work) {
   }
 }
 
+// ---------- what people did ----------
+
+// One row for each thing they did, so the tab is easy to count. Nothing here says who they are.
+function saveAction_(ss, input) {
+  var cache = CacheService.getScriptCache();
+  var cacheKey = 'did:' + input.requestId;
+  if (cache.get(cacheKey)) return { ok: true };
+  var nowMs = Date.now();
+  var recent = JSON.parse(cache.get('reports') || '[]').filter(function (t) { return nowMs - t < RATE_WINDOW_SECONDS * 1000; });
+  if (recent.length >= RATE_LIMIT) return fail('busy');
+  if (!readBills_(ss).byKey[billKey(input.billId)]) return fail('bill', 'billId');
+  var id = Utilities.getUuid(), at = new Date();
+  appendRows_(readTable_(ss, 'Actions', ['report_id', 'bill_id', 'action', 'note', 'at']), input.did.map(function (a, i) {
+    return { report_id: id, bill_id: input.billId, action: ACTIONS[a], note: i ? '' : input.note, at: at };
+  }));
+  recent.push(nowMs);
+  cache.put('reports', JSON.stringify(recent), RATE_WINDOW_SECONDS);
+  cache.put(cacheKey, '1', REQUEST_MEMORY_SECONDS);
+  return { ok: true };
+}
+
 // ---------- sign-up ----------
 
 function saveSignup_(ss, settings, input, isTest) {
@@ -244,7 +271,7 @@ function saveSignup_(ss, settings, input, isTest) {
     email: email,
     topics: topics.join(', '),
     texts: input.texts.join(', '),
-    bills: picksText(topics, picks),
+    bills: picksText(topics, picks, person ? nextLimits_(ss, consent, input.phone, topics, picks) : null),
     last_active_at: now
   };
   // Before visits open, what a returning person saved earlier is left as it is.
@@ -335,6 +362,18 @@ function saveSignup_(ss, settings, input, isTest) {
 
   cache.put(cacheKey, JSON.stringify(answer), REQUEST_MEMORY_SECONDS);
   return answer;
+}
+
+// Someone back for more gets 3 new bills in a topic they leave to us, on top of the ones they finished.
+function nextLimits_(ss, consent, phone, topics, picks) {
+  var had = hadByBill_(readHistory_(readTable_(ss, 'Sends', ['person_id', 'bill_id', 'kind', 'status', 'at'])), idsForPhone_(consent, phone));
+  var limits = {};
+  readBills_(ss).list.forEach(function (b) {
+    if (!isFinished(b, had)) return;
+    var home = b.topics.filter(function (t) { return topics.indexOf(t) !== -1; })[0];
+    if (home && !(picks[home] && picks[home].length)) limits[home] = (limits[home] || BILLS_PER_TOPIC) + 1;
+  });
+  return limits;
 }
 
 // The consent allows one welcome on top of the bill texts, so signing up again does not send another.
@@ -857,13 +896,22 @@ function idsForPhone_(consent, phone) {
   return ids;
 }
 
+// What a person has had, by bill and then kind.
+function hadByBill_(history, ids) {
+  var had = Object.create(null);
+  Object.keys(ids).forEach(function (id) {
+    (history[id] || []).forEach(function (s) { if (s.had) (had[s.key] = had[s.key] || Object.create(null))[s.kind] = true; });
+  });
+  return had;
+}
+
 // Everything a number was sent in an Austin calendar month. A row with no readable date counts, to stay on the safe side.
 function sentInMonth_(history, log, phone, month) {
   var count = 0, alerts = Object.create(null);
   history.forEach(function (s) {
     if (!s.had || (/^\d{4}-/.test(s.date) && s.date.slice(0, 7) !== month)) return;
     // One alert leaves a row for each bill it names, all with the same time.
-    if (s.kind.indexOf('hearing ') === 0) alerts[s.kind + '@' + s.stamp] = true;
+    if (s.kind.indexOf('hearing ') === 0 || s.kind === FINISHED) alerts[s.kind + '@' + s.stamp] = true;
     else count++;
   });
   log.rows.forEach(function (r) {
@@ -916,15 +964,22 @@ function planSends_(ss, date, onlyPhone) {
     var mine = [];
     Object.keys(ids).forEach(function (id) { mine = mine.concat(history[id] || []); });
 
-    var had = Object.create(null), lessonThatDay = false;
+    var had = hadByBill_(history, ids), lessonThatDay = false, lessonsThisMonth = 0;
     mine.forEach(function (s) {
-      if (s.date === date && TEXT_KINDS.indexOf(s.kind) !== -1) lessonThatDay = true;
-      if (s.had) (had[s.key] = had[s.key] || Object.create(null))[s.kind] = true;
+      var isLesson = TEXT_KINDS.indexOf(s.kind) !== -1;
+      if (s.date === date && (isLesson || s.kind === FINISHED)) lessonThatDay = true;
+      // A row with no readable date counts, to stay on the safe side.
+      if (isLesson && s.had && (!/^\d{4}-/.test(s.date) || s.date.slice(0, 7) === date.slice(0, 7))) lessonsThisMonth++;
     });
     var first = rows[0].row;
     var topics = splitList(people.get(first, 'topics')).map(function (t) { return t.toLowerCase(); });
-    var following = followedBills(topics, readPicks(people.get(first, 'bills')), bills, had);
-    function follows(b) { return following.some(function (f) { return f.key === b.key || (b.matchOf && f.key === billKey(b.matchOf)); }); }
+    var cell = people.get(first, 'bills');
+    var following = followedBills(topics, readPicks(cell), bills, had, readLimits(cell));
+    // Alerts also keep coming for the bills they finished.
+    function follows(b) {
+      var taught = b.matchOf ? billKey(b.matchOf) : b.key;
+      return isFinished({ key: taught }, had) || following.some(function (f) { return f.key === taught || f.key === b.key; });
+    }
     var wants = textChoices(people.get(first, 'texts'));
     function on(choice) { return wants.indexOf(choice) !== -1; }
     var alerts = [];
@@ -956,13 +1011,17 @@ function planSends_(ss, date, onlyPhone) {
         problem: body.length >= TEXT_LIMIT ? 'the alert is ' + body.length + ' characters. Shorten the place' : ''
       });
     });
+    var choice = lessonThatDay || !on('lessons') ? null : chooseText(topics, following, texts, had, siteUrl);
+    var resting = Boolean(choice && lessonsThisMonth >= EDUCATION_LIMIT);
+    if (!choice && !lessonThatDay && on('lessons')) choice = finishedText(following, had, siteUrl);
     plan.push({
       phone: phone, personId: rows[0].id,
       name: cellText_(people, first, 'first_name') + ' ' + cellText_(people, first, 'last_initial'),
       full: sentInMonth_(mine, log, phone, date.slice(0, 7)) >= MONTH_LIMIT,
       lessonDone: lessonThatDay,
       lessonsOff: !on('lessons'),
-      choice: lessonThatDay || !on('lessons') ? null : chooseText(topics, following, texts, had, siteUrl),
+      choice: resting ? null : choice,
+      resting: resting,
       alerts: alerts
     });
   });
@@ -1088,7 +1147,7 @@ function claimSend_(ss, job) {
   } else {
     var c = entry.choice;
     if (!c || c.wait) return null;
-    what = { keys: [c.key], billIds: [c.billId], kind: c.kind, body: c.body };
+    what = { keys: c.keys || [c.key], billIds: c.billIds || [c.billId], kind: c.kind, body: c.body };
   }
   var at = new Date();
   appendRows_(plan.sends, what.billIds.map(function (id) {
@@ -1675,13 +1734,14 @@ function menuShowNext() {
 function showNext_(ss) {
   var now = austinNow_();
   var date = nextSendDate(now.date, now.hour);
-  var sending = Object.create(null), waiting = Object.create(null), done = 0, full = 0;
+  var sending = Object.create(null), waiting = Object.create(null), done = 0, full = 0, resting = 0;
   planSends_(ss, date).entries.forEach(function (e) {
     var c = e.choice;
     if (e.lessonDone || e.lessonsOff) return;
     if (e.full) { full++; return; }
+    if (e.resting) { resting++; return; }
     if (!c) { done++; return; }
-    var label = c.billId + ' ' + c.kind;
+    var label = c.kind === FINISHED ? 'You finished your bills' : c.billId + ' ' + c.kind;
     if (!c.wait) sending[label] = (sending[label] || 0) + 1;
     else {
       if (c.wait === 'rule') label += ' (' + c.problem + ')';
@@ -1700,6 +1760,7 @@ function showNext_(ss) {
   });
   if (!Object.keys(waiting).length) lines.push('- Nobody.');
   if (done) lines.push('', 'People with no new bill to start: ' + done);
+  if (resting) lines.push('', 'People who had their ' + EDUCATION_LIMIT + ' education texts this month, and start again next month: ' + resting);
   if (full) lines.push('', 'People at the limit of ' + MONTH_LIMIT + ' texts this month: ' + full);
   return lines.concat(showAlerts_(ss, now)).join('\n');
 }

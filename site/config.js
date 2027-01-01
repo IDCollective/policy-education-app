@@ -16,6 +16,15 @@ window.CAPITOL = {
     { id: 'assemblies', label: "It's Assembly!", line: 'Invites to our community conversations about AI' },
     { id: 'capitol', label: 'Capitol meetups', line: 'Meet up with us at the Texas Capitol, starting in March' }
   ],
+  // What people can tell us they did. The ids match ACTIONS in the Sheet's code.
+  ACTIONS: [
+    { id: 'contacted', label: 'Called or wrote a lawmaker' },
+    { id: 'commented', label: 'Commented online' },
+    { id: 'spoke', label: 'Spoke at a hearing' },
+    { id: 'attended', label: 'Went to or watched a hearing' },
+    { id: 'shared', label: 'Talked about it with someone' },
+    { id: 'other', label: 'Something else' }
+  ],
   TOPICS: [
     { id: 'data-centers', label: 'Data centers', line: 'Who pays for the power and water big AI buildings use' },
     { id: 'surveillance', label: 'Surveillance and plate readers', line: 'Cameras and tracking in our neighborhoods' },

@@ -63,28 +63,32 @@ function runDays(fakes, app, from, days) {
   }
 }
 
-test('five texts a bill in order, by priority, one each weekday, then nothing', () => {
+test('five texts a bill in order, by priority, one each weekday, then one that says they finished', () => {
   const { fakes, app } = start();
   join(fakes, app, {});
   runDays(fakes, app, '2027-01-04T06:00:00Z', 42);
-  const want = ['HB 9001', 'SB 9003', 'SB 9005'].flatMap((b) => core.TEXT_KINDS.map((k) => `${b} ${k}`));
+  const want = ['HB 9001', 'SB 9003', 'SB 9005'].flatMap((b) => core.TEXT_KINDS.map((k) => `${b} ${k}`)).concat(['HB 9001', 'SB 9003', 'SB 9005'].map((b) => `${b} finished`));
   assert.deepEqual(what(fakes), want);
-  assert.equal(fakes.fetches.length, 15);
-  assert.equal(new Set(sent(fakes)).size, 15);
+  assert.equal(fakes.fetches.length, 16);
+  assert.equal(new Set(sent(fakes)).size, 16);
   for (const f of fakes.fetches) {
     const day = new Date(formatDate(new Date(f.at), 'America/Chicago', 'yyyy-MM-dd') + 'T12:00:00Z').getUTCDay();
     assert.ok([1, 2, 3, 4, 5].includes(day));
     assert.equal(formatDate(new Date(f.at), 'America/Chicago', 'HH'), '10');
   }
-  assert.deepEqual(tab(fakes, 'Sends').map((r) => r.status), Array(15).fill('sent'));
+  assert.deepEqual(tab(fakes, 'Sends').map((r) => r.status), Array(18).fill('sent'));
 });
 
-test('never more than 23 lessons in a month, one each weekday', () => {
+test('never more than 20 education texts in a month, so alerts always have room, one each weekday', () => {
   const bills = manyBills(12).map((b, i) => ({ ...b, topics: [i % 2 ? 'education' : 'data-centers'] }));
   const { fakes, app } = start({ bills, now: '2027-03-01T00:00:00Z' });
   join(fakes, app, { topics: ['data-centers', 'education'] });
-  runDays(fakes, app, '2027-03-01T06:00:00Z', 31);
-  assert.equal(fakes.fetches.length, 23);
+  runDays(fakes, app, '2027-03-01T06:00:00Z', 28);
+  assert.match(app.showNext_(fakes.ss), /start again next month: 1/);
+  runDays(fakes, app, '2027-03-29T06:00:00Z', 3);
+  assert.equal(fakes.fetches.length, 20);
+  runDays(fakes, app, '2027-04-01T06:00:00Z', 2);
+  assert.equal(fakes.fetches.length, 22);
 });
 
 test('lessons go weekdays 10:00 to 13:59 Austin, through the March clock change', () => {
@@ -153,7 +157,7 @@ test('a bill under two topics matches either and is sent once', () => {
   join(fakes, app, { topics: ['checking-ai'] }, { phone: '512-555-0177', topics: ['education', 'checking-ai'] });
   runDays(fakes, app, '2027-01-04T06:00:00Z', 28);
   const ids = tab(fakes, 'People').map((p) => p.person_id);
-  const by = (id) => tab(fakes, 'Sends').filter((r) => r.person_id === id).map((r) => r.bill_id);
+  const by = (id) => tab(fakes, 'Sends').filter((r) => r.person_id === id && r.kind !== 'finished').map((r) => r.bill_id);
   assert.deepEqual(by(ids[0]), Array(5).fill('HB 9006'));
   assert.deepEqual(by(ids[1]), [...Array(5).fill('HB 9002'), ...Array(5).fill('HB 9006')]);
 });

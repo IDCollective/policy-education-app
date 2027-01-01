@@ -192,6 +192,7 @@ with sync_playwright() as p:
         page.click('#bill-go'); page.wait_for_function("document.getElementById('bill-id').textContent.includes('day 1')"); hook('lesson')
         page.goto(BASE + '#hearings'); step(page, 'hearings'); page.wait_for_selector('#hearing-list .hearing'); hook('hearings')
         page.goto(BASE + '#basics'); step(page, 'basics'); hook('basics')
+        page.goto(BASE + '#next/HB-9001.HB-9002'); page.wait_for_selector('#act-ways dt'); hook('act')
         done(page, tag)
 
     # Flow, history, storage, disabled states.
@@ -416,6 +417,31 @@ with sync_playwright() as p:
     fake = Fake(get_fails=9)
     page = open_page(browser, fake); walk(page); check("couldn't load" in page.inner_text('#pick-status'), 'no list, we pick'); send(page)
     check(fake.posts[-1]['picks'] == {}, 'no list sends no picks'); done(page, 'picks without bills')
+
+    # Finishing: the link in the text opens what to do next, and people can tell us what they did.
+    fake = Fake(textsLive=True)
+    page = open_page(browser, fake, reduced_motion='reduce', permissions=['clipboard-read', 'clipboard-write']); page.goto(BASE + '#next/HB-9001.HB-9003'); page.wait_for_selector('#act-ways dt')
+    check(page.url.endswith('#act/HB-9001.HB-9003') and page.inner_text('#act-title') == 'You finished your bills!', f'finish link {page.url}')
+    check(page.locator('#act-bill option').count() == 2 and 'HB 9001' in page.inner_text('#act-ways') and 'Tuesday February 9' in page.inner_text('#act-ways'), 'ways for the chosen bill')
+    page.select_option('#act-bill', 'HB 9003'); check('HB 9003' in page.inner_text('#act-ways') and 'HB 9001' not in page.inner_text('#act-ways'), 'ways follow the bill')
+    page.evaluate("Object.defineProperty(navigator, 'share', {value: undefined})"); page.click('#step-act [data-share]'); page.wait_for_selector('#step-act [data-share-status]:not(:empty)')
+    check(page.evaluate('navigator.clipboard.readText()') == BASE + '#bill/HB-9003', 'shares the chosen bill')
+    check(page.is_disabled('#did-send'), 'nothing to tell yet')
+    page.check('#did input[data-id=contacted]'); page.check('#did input[data-id=shared]'); page.fill('#did-note', 'I called my representative.')
+    fake.answer = {'ok': False, 'error': 'busy'}; page.click('#did-send'); page.wait_for_selector('#err-did:not(:empty)')
+    check(page.input_value('#did-note') == 'I called my representative.' and page.is_checked('#did input[data-id=shared]'), 'a failed report keeps the answers')
+    fake.answer = {'ok': True}; page.click('#did-send'); page.wait_for_selector('#did-thanks:not(:empty)')
+    told = fake.posts[-1]
+    check(told['requestId'] == fake.posts[-2]['requestId'] and {k: told[k] for k in ('action', 'billId', 'did', 'note', 'website')} == {'action': 'did', 'billId': 'HB 9003', 'did': ['contacted', 'shared'], 'note': 'I called my representative.', 'website': ''} and len(told) == 6, f'report {told}')
+    check('HB 9003' in page.inner_text('#did-thanks') and page.is_disabled('#did-send') and page.input_value('#did-note') == '', 'thanked and cleared'); layout(page, 'thanked')
+    page.click('#step-act .foot .cut'); step(page, 'topics'); page.click('.topic[data-id="data-centers"]'); page.click('.topic[data-id="education"]'); page.click('#next-topics'); step(page, 'pick')
+    check(page.locator('#picks input').count() == 1 and page.is_visible('#past-note') and page.is_enabled('#next-pick'), 'finished bills are left out of the next picks'); layout(page, 'pick after finishing')
+    page.click('#next-pick'); page.click('#step-how .cut'); page.click('#step-texts .cut'); step(page, 'you'); fake.answer = None; fill(page); send(page)
+    page.click('#step-in [data-go=bills]'); step(page, 'bills'); check(page.locator('.bill-facts', has_text='You finished this by text').count() == 2 and page.locator('.bill-facts', has_text='You follow this').count() == 1, 'bills page tells them apart')
+    page.click('#step-bills [data-go=act]'); page.wait_for_selector('#act-ways dt'); check(page.inner_text('#act-title') == 'Take action' and page.locator('#act-bill option').count() == 3, 'act page from the list')
+    page.goto(BASE + '#bill/HB-9004'); page.goto(BASE + '#act/HB-9004'); page.wait_for_function("document.querySelector('#act-bill').value === 'HB 9004'")
+    page.goto(BASE + '#next/<b>.nope'); page.wait_for_selector('#act-ways dt'); check(page.inner_text('#act-title') == 'Take action', 'junk in the link')
+    done(page, 'finish')
 
     # Require email, honest loading states, motion.
     fake = Fake(requireEmail=True)

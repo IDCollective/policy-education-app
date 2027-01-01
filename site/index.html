@@ -93,6 +93,7 @@
 <div class="top"><h1 id="h-pick" tabindex="-1">Which bills do you want to follow?</h1><p>Pick up to 3 in each. We'll teach you these and tell you when they get a hearing.</p></div>
 <p class="err step-err" id="err-bills" role="alert"></p>
 <p class="status" id="pick-status" role="status"></p>
+<p class="note past-note" id="past-note" hidden>We left out the bills you finished. If you get hearing alerts, you'll still get them for those.</p>
 <div id="picks"></div>
 <div class="foot">
 <p class="note">You can read all the other bills in the app, and change your picks any time.</p>
@@ -197,6 +198,7 @@
 <div class="status"><button type="button" class="link" id="bills-retry" hidden>Try again</button></div>
 <div id="bill-list"></div>
 <div class="foot">
+<button type="button" class="link" data-go="act">Take action, and tell us what you did</button>
 <button type="button" class="link" data-go="hearings">Hearings and ways to speak up</button>
 <button type="button" class="link" data-go="basics">What HB and SB mean</button>
 <button type="button" class="link" data-install hidden>Put this app on my phone</button>
@@ -245,6 +247,32 @@
 <p class="note" id="rules-note">Checked December 31, 2026. Lawmakers set new rules in January, and we'll update this page if anything changes.</p>
 </div>
 <div class="foot"><button type="button" class="cut big" data-go="bills">Read the bills</button></div>
+</section>
+
+<section class="step" id="step-act" hidden>
+<div class="top"><h1 id="act-title" tabindex="-1">Take action</h1><p>Here's what you can do with what you learned. You can be for a bill, against it or still deciding.</p></div>
+<p class="status" id="act-status" role="status"></p>
+<div class="hearings" id="act-body">
+<label class="pick-bill" for="act-bill">Which bill?</label>
+<select id="act-bill"></select>
+<h2>Things you can do</h2>
+<dl class="ways" id="act-ways"></dl>
+<button type="button" class="link" data-share>Share this bill</button>
+<p class="small" data-share-status role="status"></p>
+<h2 id="did-title">Tell us what you did</h2>
+<form id="did-form" novalidate>
+<fieldset class="choices" id="did" aria-labelledby="did-title"></fieldset>
+<div class="field"><label for="did-note">How did it go? (optional)</label>
+<textarea id="did-note" rows="3" maxlength="500" aria-describedby="did-private"></textarea></div>
+<p class="note" id="did-private">We don't ask who you are. Please leave out names, numbers and addresses.</p>
+<div class="trap" aria-hidden="true"><label for="did-website">Website</label><input id="did-website" type="text" tabindex="-1" autocomplete="off"></div>
+<p class="err" id="err-did" role="alert"></p>
+<button type="submit" class="cut" id="did-send" disabled>Tell us</button>
+</form>
+<p class="did-thanks" id="did-thanks" role="status"></p>
+</div>
+<div class="foot"><button type="button" class="link" data-go="bills">Read the bills</button>
+<button type="button" class="cut big" data-go="topics">Pick your next bills</button></div>
 </section>
 
 <section class="step" id="step-basics" hidden>

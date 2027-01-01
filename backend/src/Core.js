@@ -46,6 +46,13 @@ var DEFAULT_SITE_URL = 'https://aipolicy.intentionaldatacollective.org';
 var TEXT_KINDS = ['bill_plain', 'who_it_affects', 'who_wrote', 'what_to_ask', 'speak_up'];
 // The consent promises no more than this to a number in a calendar month.
 var MONTH_LIMIT = 30;
+// Education stops here each month, so there is always room for hearing alerts and invitations.
+var EDUCATION_LIMIT = 20;
+// What goes in the Sends kind column for the text that says they finished their bills.
+var FINISHED = 'finished';
+// What people can tell us they did. The ids match the app.
+var ACTIONS = { contacted: 'Called or wrote a lawmaker', commented: 'Commented online', spoke: 'Spoke at a hearing', attended: 'Went to or watched a hearing', shared: 'Talked about it with someone', other: 'Something else' };
+var NOTE_LIMIT = 500;
 var LESSON_LIMITS = { headline: 120, lesson: 3000, words: 1200, wordsWhere: 200, plain: 600 };
 // Hearing alerts go any day, from 10:00 until 19:59.
 var ALERT_UNTIL_HOUR = 20;
@@ -82,7 +89,8 @@ var TABS = [
   { name: 'BillTexts', headers: ['bill_id', 'kind', 'body', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body', 'bill_words', 'bill_words_where', 'plain_words', 'approval', 'approved_at', 'note'] },
   { name: 'Hearings', headers: ['bill_id', 'chamber', 'committee', 'date', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'approval', 'approved_at', 'note', 'video', 'video_url', 'starts_later', 'state', 'added_by', 'missed'] },
   { name: 'Invites', headers: ['invite_id', 'kind', 'date', 'time', 'body', 'approval', 'approved_at', 'note'] },
-  { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] }
+  { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] },
+  { name: 'Actions', headers: ['report_id', 'bill_id', 'action', 'note', 'at'] }
 ];
 
 // Columns kept as plain text so the Sheet cannot turn them into dates, numbers or formulas.
@@ -92,7 +100,7 @@ var TEXT_COLUMNS = ['person_id', 'first_name', 'last_initial', 'phone_e164', 'em
   'calendar_invite_id', 'going_with', 'text_id', 'direction', 'body', 'twilio_sid', 'key', 'value', 'where', 'what_happened',
   'bill_id', 'topic', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url',
   'video', 'video_url', 'starts_later', 'added_by', 'history_url', 'text_version', 'approval', 'note', 'kind', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body',
-  'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'texts', 'bills', 'invite_id'];
+  'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'texts', 'bills', 'invite_id', 'report_id', 'action'];
 
 var SETTINGS_DEFAULTS = [
   ['texts_live', 'no', 'yes sends real text messages through Twilio'],
@@ -258,8 +266,30 @@ function cleanPicks(data, topics) {
 }
 
 // How the picks look in the Sheet: "data-centers: SB 293 + HB 529; jobs: our picks".
-function picksText(topics, picks) {
-  return topics.map(function (t) { return t + ': ' + (picks[t] && picks[t].length ? picks[t].join(' + ') : 'our picks'); }).join('; ');
+// Someone back for more gets "our picks (6 in all)", which counts the ones they already finished.
+function picksText(topics, picks, limits) {
+  return topics.map(function (t) {
+    var limit = limits && limits[t] > BILLS_PER_TOPIC ? ' (' + limits[t] + ' in all)' : '';
+    return t + ': ' + (picks[t] && picks[t].length ? picks[t].join(' + ') : 'our picks' + limit);
+  }).join('; ');
+}
+
+function readLimits(v) {
+  var limits = {};
+  String(v === undefined || v === null ? '' : v).split(';').forEach(function (part) {
+    var x = /^\s*([\w-]+)\s*:.*\((\d{1,3}) in all\)/.exec(part);
+    if (x) limits[x[1].toLowerCase()] = +x[2];
+  });
+  return limits;
+}
+
+// What someone tells us they did about a bill. It never says who they are.
+function validateAction(data) {
+  if (typeof data.requestId !== 'string' || !/^[A-Za-z0-9_\-]{8,100}$/.test(data.requestId)) return { error: fail('bad_request') };
+  if (typeof data.billId !== 'string' || !BILL_ID_PATTERN.test(data.billId)) return { error: fail('bill', 'billId') };
+  var did = Array.isArray(data.did) && data.did.length <= 20 ? uniqueStrings(data.did) : null;
+  if (!did || !did.length || !did.every(function (a) { return Object.prototype.hasOwnProperty.call(ACTIONS, a); })) return { error: fail('did', 'did') };
+  return { value: { requestId: data.requestId, billId: data.billId, did: did, note: cleanLine(data.note, NOTE_LIMIT) } };
 }
 
 // Anything that is not a bill number means we pick, so a blank cell works too.
@@ -509,7 +539,7 @@ function nextBill_(topics, waiting, started) {
 
 // The bills a person follows: the ones they picked, or our top ones by priority in each topic they left to us.
 // Each comes back under one topic only, the same way the app lists it.
-function followedBills(topics, picks, bills, had) {
+function followedBills(topics, picks, bills, had, limits) {
   var picked = Object.create(null), out = [];
   function follow(b, t) { out.push(Object.assign({}, b, { topics: [t] })); }
   function started(b) { return TEXT_KINDS.some(function (k) { return had[b.key] && had[b.key][k]; }); }
@@ -529,9 +559,27 @@ function followedBills(topics, picks, bills, had) {
     // Bills they have begun hold their places, so a new approval never adds a fourth.
     var begun = mine.filter(started);
     var fresh = mine.filter(function (b) { return !started(b) && b.approved && !b.hold; });
-    begun.concat(fresh.slice(0, Math.max(0, BILLS_PER_TOPIC - begun.length))).forEach(function (b) { follow(b, t); });
+    begun.concat(fresh.slice(0, Math.max(0, Math.max((limits && limits[t]) || 0, BILLS_PER_TOPIC) - begun.length))).forEach(function (b) { follow(b, t); });
   });
   return out;
+}
+
+function isFinished(b, had) {
+  return TEXT_KINDS.every(function (k) { return had[b.key] && had[b.key][k]; });
+}
+
+// One text after the last day of the last bill they follow. Null while there is more to learn, or once it has gone out.
+function finishedText(following, had, siteUrl) {
+  var mine = following.filter(function (b) { return !b.hold; });
+  var fresh = mine.filter(function (b) { return !(had[b.key] && had[b.key][FINISHED]); });
+  if (!fresh.length || !mine.every(function (b) { return isFinished(b, had); })) return null;
+  var ids = fresh.map(function (b) { return billIdText(b.id); });
+  function build(list) {
+    return BODY_PREFIX + 'You finished your bills! Take action on what you learned and tell us what you did, or pick your next bills: ' +
+      trimSite(siteUrl) + '/#next' + (list.length ? '/' + list.map(function (id) { return id.replace(' ', '-'); }).join('.') : '') + ' Reply STOP to opt out.';
+  }
+  var body = build(ids);
+  return { billIds: ids, keys: fresh.map(function (b) { return b.key; }), kind: FINISHED, body: body.length < TEXT_LIMIT ? body : build([]) };
 }
 
 // The one place that decides what a person gets next.
@@ -731,4 +779,4 @@ function scrubMessage(message) {
     .slice(0, 200);
 }
 
-if (typeof module !== 'undefined') module.exports = { TIME_ZONE, CALENDAR_NAME, CONSENT_VERSION, CONSENT_TEXT, TOPICS, TABS, TEXT_COLUMNS, SETTINGS_DEFAULTS, MAX_BODY_BYTES, BILLS_PER_TOPIC, cleanPicks, picksText, readPicks, followedBills, TEXT_LIMIT, TEST_PHONE, seedVisits, parseYes, utf8Length, normalizePhone, safeCell, cleanSource, looksLikeName, validateSignup, mergeTopics, parseDateText, parseTimeText, shortDate, clockTime, welcomeText, confirmationEmail, eventTitle, eventDescription, scrubMessage, TEXT_KINDS, BODY_PREFIX, joinWords, welcomeBillsText, billsEmail, billKey, billIdText, BILL_ID_PATTERN, hasLink, priorityNumber, isCapitolUrl, textProblem, lessonStart, LESSON_LIMIT, lessonProblem, isSourceUrl, hearingProblem, hearingKey, hearingKind, hearingAlertText, hearingOffText, TEXT_CHOICES, textChoices, inviteProblem, lessonLink, inAlertWindow, MONTH_LIMIT, chooseText, inSendWindow, nextSendDate, newerVersion, checkBillSeed };
+if (typeof module !== 'undefined') module.exports = { TIME_ZONE, CALENDAR_NAME, CONSENT_VERSION, CONSENT_TEXT, TOPICS, TABS, TEXT_COLUMNS, SETTINGS_DEFAULTS, MAX_BODY_BYTES, BILLS_PER_TOPIC, EDUCATION_LIMIT, FINISHED, ACTIONS, readLimits, validateAction, isFinished, finishedText, cleanPicks, picksText, readPicks, followedBills, TEXT_LIMIT, TEST_PHONE, seedVisits, parseYes, utf8Length, normalizePhone, safeCell, cleanSource, looksLikeName, validateSignup, mergeTopics, parseDateText, parseTimeText, shortDate, clockTime, welcomeText, confirmationEmail, eventTitle, eventDescription, scrubMessage, TEXT_KINDS, BODY_PREFIX, joinWords, welcomeBillsText, billsEmail, billKey, billIdText, BILL_ID_PATTERN, hasLink, priorityNumber, isCapitolUrl, textProblem, lessonStart, LESSON_LIMIT, lessonProblem, isSourceUrl, hearingProblem, hearingKey, hearingKind, hearingAlertText, hearingOffText, TEXT_CHOICES, textChoices, inviteProblem, lessonLink, inAlertWindow, MONTH_LIMIT, chooseText, inSendWindow, nextSendDate, newerVersion, checkBillSeed };

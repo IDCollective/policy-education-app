@@ -77,8 +77,8 @@ test('swapping bills stops the old one and starts the new one', () => {
   const before = fakes.fetches.length;
   days(app, fakes, 14);
   const after = fakes.fetches.slice(before).map((f) => f.options.payload.Body);
-  assert.equal(after.length, 5);
-  assert.ok(after.every((b) => b.includes('SB 9005')));
+  assert.equal(after.length, 6);
+  assert.ok(after.every((b) => /SB[ -]9005/.test(b) && !/HB[ -]9001/.test(b)));
 });
 
 test('a hearing on a near copy reaches people who follow the bill we teach, and nobody else', () => {
@@ -116,4 +116,84 @@ test('the Sheet cell reads back the same, and a blank or odd one means we pick',
   assert.deepEqual(core.readPicks(core.picksText(['data-centers', 'jobs'], picks)), picks);
   for (const cell of ['', undefined, 'none', 'jobs: our picks', ':;']) assert.deepEqual(core.readPicks(cell), {});
   assert.deepEqual(core.readPicks('Jobs: hb9001, SB 2'), { jobs: ['HB 9001', 'SB 2'] });
+});
+
+const FINISH = 'Intentional Data Collective: You finished your bills! Take action on what you learned and tell us what you did, or pick your next bills: https://aipolicy.intentionaldatacollective.org/#next/HB-9001.SB-9003.SB-9005 Reply STOP to opt out.';
+const bodies = (fakes) => fakes.fetches.map((f) => f.options.payload.Body);
+
+test('finishing sends one text the next weekday, and alerts for those bills keep coming', () => {
+  const { fakes, app } = start();
+  post(app, {});
+  live(fakes, 'yes');
+  days(app, fakes, 45);
+  assert.equal(bodies(fakes).filter((b) => b.includes('You finished')).length, 1);
+  assert.equal(bodies(fakes).at(-1), FINISH);
+  assert.ok(FINISH.length < 320);
+  const dates = fakes.fetches.map((f) => new Date(f.at).toISOString().slice(0, 10));
+  assert.equal(new Set(dates).size, 16);
+  // They pick new bills in another topic, and still hear about the ones they finished.
+  live(fakes, 'no');
+  post(app, { topics: ['education'] });
+  live(fakes, 'yes');
+  add(app, fakes, 'Hearings', [hearing('HB 9001', '08:00'), hearing('HB 9007', '09:00')]);
+  days(app, fakes, 1);
+  assert.deepEqual(heard(fakes), ['HB 9001']);
+  assert.equal(tab(fakes, 'Problems').length, 0);
+});
+
+test('back for more: our picks move on to new bills, and finishing those says so again', () => {
+  const { fakes, app } = start();
+  post(app, {});
+  live(fakes, 'yes');
+  days(app, fakes, 45);
+  live(fakes, 'no');
+  post(app, {});
+  assert.equal(tab(fakes, 'People')[0].bills, 'data-centers: our picks (6 in all)');
+  live(fakes, 'yes');
+  days(app, fakes, 20);
+  assert.deepEqual(taught(fakes), ['HB 9001', 'SB 9003', 'SB 9005', 'HB 9007']);
+  assert.equal(bodies(fakes).filter((b) => b.includes('You finished')).length, 2);
+  assert.ok(bodies(fakes).at(-1).includes('#next/HB-9007 '));
+});
+
+test('no finish text with education off, and the longest one still fits', () => {
+  const { fakes, app } = start();
+  post(app, { texts: ['hearings'] });
+  live(fakes, 'yes');
+  days(app, fakes, 30);
+  assert.equal(fakes.fetches.length, 0);
+  const had = {}, many = Array.from({ length: 9 }, (_, i) => ({ key: 'HB1000' + i, id: 'HB 1000' + i, hold: false }));
+  for (const b of many) had[b.key] = Object.fromEntries(core.TEXT_KINDS.map((k) => [k, true]));
+  const t = core.finishedText(many, had, '');
+  assert.ok(t.body.length < 320 && t.keys.length === 9, String(t.body.length));
+  delete had.HB10004.speak_up;
+  assert.equal(core.finishedText(many, had, ''), null);
+});
+
+const tell = (app, extra) => JSON.parse(app.doPost({ postData: { contents: JSON.stringify({ action: 'did', requestId: `did-request-${++counter}`, billId: 'HB 9001', did: ['contacted', 'shared'], note: 'I called.', website: '', ...extra }) } }).getContent());
+
+test('what people did is saved without saying who they are', () => {
+  const { fakes, app } = start();
+  assert.deepEqual(tell(app, { requestId: 'same-request', phone: '5125550199', firstName: 'Maria' }), { ok: true });
+  assert.deepEqual(tell(app, { requestId: 'same-request' }), { ok: true });
+  const rows = tab(fakes, 'Actions');
+  assert.deepEqual(rows.map((r) => [r.bill_id, r.action, r.note]), [['HB 9001', 'Called or wrote a lawmaker', 'I called.'], ['HB 9001', 'Talked about it with someone', '']]);
+  assert.equal(rows[0].report_id, rows[1].report_id);
+  assert.ok(!/Maria|5550199/.test(JSON.stringify(rows)));
+  tell(app, { website: 'spam' });
+  assert.equal(tab(fakes, 'Actions').length, 2);
+  for (const [bad, error] of [[{ billId: 'HB 1' }, 'bill'], [{ billId: '=1' }, 'bill'], [{ did: [] }, 'did'], [{ did: ['__proto__'] }, 'did'], [{ did: 'shared' }, 'did'], [{ requestId: 'x' }, 'bad_request']]) assert.equal(tell(app, bad).error, error);
+  tell(app, { note: '=IMPORTXML("http://x")\nhi' + 'a'.repeat(900) });
+  const note = tab(fakes, 'Actions')[2].note;
+  assert.ok(/^'?=IMPORTXML/.test(note) && !note.includes('\n') && note.length <= 501);
+  for (let i = 0; i < 70; i++) tell(app, {});
+  assert.equal(tell(app, {}).error, 'busy');
+  assert.equal(post(app, {}).ok, true);
+});
+
+test('the app and the Sheet agree on what people can tell us', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const window = {};
+  new Function('window', await readFile(new URL('../site/config.js', import.meta.url), 'utf8'))(window);
+  assert.deepEqual(Object.fromEntries(window.CAPITOL.ACTIONS.map((a) => [a.id, a.label])), { ...core.ACTIONS });
 });
