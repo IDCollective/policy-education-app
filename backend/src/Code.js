@@ -1363,6 +1363,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('AI Policy')
     .addItem('Finish setup', 'menuFinishSetup')
     .addItem('Add bills to review', 'menuAddBills')
+    .addItem('Review the bills', 'menuReview')
     .addItem('Approve the bill on this row', 'menuApproveBill')
     .addItem('Approve the invitation on this row', 'menuApproveInvite')
     .addItem('Text me the message on this row', 'menuTextMe')
@@ -1547,13 +1548,17 @@ function menuAddBills() {
 // Call with the lock held. Approved words are replaced only by a newer text_version.
 function addBills_(seed) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var added = 0, replaced = 0, kept = 0;
+  var added = 0, replaced = 0, kept = 0, yours = [];
   // Read once and added in one go. A long list row by row would run past Google's six minutes.
   var bills = readBills_(ss), texts = readTexts_(ss);
   var newBills = [], newTexts = [];
   seed.forEach(function (bill) {
     var old = bills.byKey[billKey(bill.bill_id)];
     var replace = Boolean(old) && newerVersion(bill.text_version, old.version);
+    if (replace && hasEdits_(bills, texts, old)) {
+      yours.push(old.id);
+      replace = false;
+    }
     putTexts_(texts, bill, replace || !old, newTexts);
     var row = {
       bill_id: bill.bill_id, topic: bill.topics.join(', '), priority: bill.priority, title_plain: bill.title_plain,
@@ -1582,7 +1587,15 @@ function addBills_(seed) {
   if (newBills.length) appendRows_(bills.table, newBills);
   forgetBills_();
   return 'Added ' + added + ' new bill(s). Updated words on ' + replaced + '. Left ' + kept + ' as they were, apart from priority and matching bills.\n\n' +
-    'New and updated bills need review. Open the Bills tab, click a row, then choose Approve the bill on this row.';
+    (yours.length ? 'These have newer words, and were left alone because you changed the wording yourself: ' + yours.join(', ') + '.\n\n' : '') +
+    'New and updated bills need review. Choose AI Policy, then Review the bills.';
+}
+
+function hasEdits_(bills, texts, bill) {
+  return bill.rows.some(function (r) { return cellText_(bills.table, r, 'note') === EDITED_NOTE; }) || TEXT_KINDS.some(function (kind) {
+    var t = texts.map[bill.key + '|' + kind];
+    return t && t.rows.some(function (r) { return cellText_(texts.table, r, 'note') === EDITED_NOTE; });
+  });
 }
 
 // New rows go on "fresh" for the caller to add.
@@ -1622,10 +1635,24 @@ function activeRow_(ss, names, idColumn) {
   return row && cellText_(table, row, idColumn) ? { table: table, row: row } : null;
 }
 
+function loadReview_(ss) {
+  return { bills: readBills_(ss), texts: readTexts_(ss), siteUrl: readSettings_(ss).siteUrl };
+}
+
+// Call with the lock held. Sets the approval on a bill and its five days together.
+function markBill_(shown, approval) {
+  TEXT_KINDS.forEach(function (kind) {
+    var t = shown.texts.map[shown.bill.key + '|' + kind];
+    if (t) writeCells_(shown.texts.table, t.rows[0].row, [approval]);
+  });
+  writeCells_(shown.bills.table, shown.bill.rows[0].row, [approval]);
+  forgetBills_();
+}
+
 // Everything the owner is asked to approve, and what stands in the way.
-function reviewBill_(ss, key) {
-  var bills = readBills_(ss);
-  var texts = readTexts_(ss);
+function reviewBill_(ss, key, loaded) {
+  loaded = loaded || loadReview_(ss);
+  var bills = loaded.bills, texts = loaded.texts;
   var bill = bills.byKey[key];
   if (!bill) return { bill: null, wrong: ['There is no row for this bill on the Bills tab.'] };
   var wrong = [];
@@ -1639,14 +1666,14 @@ function reviewBill_(ss, key) {
     'Bills that match it: ' + (bill.matches.join(', ') || 'none'), 'Bill: ' + bill.url, 'History: ' + bill.historyUrl];
   TEXT_KINDS.forEach(function (kind) {
     var t = texts.map[key + '|' + kind];
-    var problem = textProblem(t, bill.url, bill.id, readSettings_(ss).siteUrl) || lessonProblem(t);
+    var problem = textProblem(t, bill.url, bill.id, loaded.siteUrl) || lessonProblem(t);
     if (problem) wrong.push('The ' + kind + ' day: ' + problem + '.');
     if (!t) return;
     lines.push('', '--- ' + kind + ' ---', 'Text: ' + t.body, 'Source: ' + t.sourceUrl, 'Excerpt: ' + t.sourceExcerpt,
       'Lesson: ' + t.headline, t.lesson);
     if (t.words) lines.push('The bill says (' + t.wordsWhere + '): ' + t.words, 'In plain words: ' + t.plain);
   });
-  return { bill: bill, bills: bills, texts: texts, wrong: wrong, words: lines.join('\n') };
+  return { bill: bill, bills: bills, texts: texts, siteUrl: loaded.siteUrl, wrong: wrong, words: lines.join('\n') };
 }
 
 function menuApproveBill() {
@@ -1665,12 +1692,7 @@ function menuApproveBill() {
     if (current.wrong.length || current.words !== shown.words) {
       return 'The words changed while you were reading, so nothing was approved. Try again.';
     }
-    var approval = { approval: 'approved', approved_at: new Date() };
-    TEXT_KINDS.forEach(function (kind) {
-      writeCells_(current.texts.table, current.texts.map[key + '|' + kind].rows[0].row, [approval]);
-    });
-    writeCells_(current.bills.table, current.bill.rows[0].row, [approval]);
-    forgetBills_();
+    markBill_(current, { approval: 'approved', approved_at: new Date() });
     return 'Approved ' + current.bill.id + '.';
   });
   ui.alert(typeof message === 'string' ? message : 'The Sheet is busy. Try again in a minute.');

@@ -55,7 +55,7 @@ New Settings row: `visits_open`, default `no`, "yes brings back Capitol visit si
 
 `backend/bills/bills.json` is an array of `{bill_id, topics, priority, title_plain, summary_plain, who_it_affects_plain, author_plain, status_plain, bill_url, history_url, text_version, texts:{bill_plain:{body,source_url,source_excerpt}, who_it_affects:{...}, who_wrote:{...}}}`. `backend/build.mjs` checks each entry (known topic, lengths, sources present, no em dashes, unique ids) and writes `backend/dist/Bills.gs` holding `var BILL_SEED = [...]`. An empty array is fine, and Code.gs must still work when Bills.gs is not there. The file ships empty for now: do not write any real bill content. Tests use made-up bills with ids like `HB 9001`.
 
-Menu item "Add bills to review": new bills are added as `needs review`. A bill already there with the same text_version keeps its words and approval, and only priority is updated. A newer text_version replaces the words and sets the bill and its texts back to `needs review`.
+Menu item "Review the bills" opens the review window (`backend/src/review.html`, carried inside Code.gs). Words the owner changes there get the note `You changed the wording` and are never replaced by a newer text_version. Menu item "Add bills to review": new bills are added as `needs review`. A bill already there with the same text_version keeps its words and approval, and only priority is updated. A newer text_version replaces the words and sets the bill and its texts back to `needs review`.
 
 ## Menu, named "AI Policy"
 

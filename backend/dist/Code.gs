@@ -865,6 +865,133 @@ function parseNotice(html, url) {
   };
 }
 
+// The window for reading, fixing and approving bills. The functions without a trailing underscore are the ones the window calls.
+
+var EDITED_NOTE = 'You changed the wording';
+
+function menuReview() {
+  var page = HtmlService.createHtmlOutput(REVIEW_PAGE).setWidth(1180).setHeight(760);
+  SpreadsheetApp.getUi().showModelessDialog(page, 'Review the bills');
+}
+
+// Everything goes to the window as text, because a date or a blank can get lost on the way.
+function reviewLoad() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var loaded = loadReview_(ss);
+  return JSON.stringify({
+    topics: TOPICS.map(function (t) { return { id: t.id, label: t.label }; }),
+    perTopic: BILLS_PER_TOPIC, textLimit: LESSON_LIMIT, limits: LESSON_LIMITS,
+    bills: loaded.bills.list.slice().sort(byPriority).map(function (b) { return reviewCard_(reviewBill_(ss, b.key, loaded)); })
+  });
+}
+
+// Changes whenever any of the words do, so an approval only counts for what was on the screen.
+function wordStamp_(words) {
+  var a = 5381, b = 52711;
+  for (var i = 0; i < words.length; i++) {
+    var c = words.charCodeAt(i);
+    a = (Math.imul(a, 33) ^ c) >>> 0;
+    b = (Math.imul(b, 31) + c) >>> 0;
+  }
+  return words.length + '-' + a.toString(36) + '-' + b.toString(36);
+}
+
+// A text is a fixed opening, the words in the middle, and the two links. Only the middle is open to change.
+function splitText_(t, bill, siteUrl) {
+  var start = lessonStart(bill.id, t.kind);
+  var at = t.body.lastIndexOf(' More: ' + lessonLink(siteUrl, bill.id, t.kind));
+  if (t.body.indexOf(start) !== 0 || at < start.length) return { start: '', middle: t.body, end: '' };
+  return { start: start, middle: t.body.slice(start.length, at), end: t.body.slice(at) };
+}
+
+function reviewCard_(shown) {
+  var b = shown.bill;
+  return {
+    key: b.key, id: billIdText(b.id), topics: b.topics, title: b.title, summary: b.summary, affects: b.affects, author: b.author, status: b.status,
+    url: b.url, historyUrl: b.historyUrl, matches: b.matches, approved: b.approved && !b.hold, hold: b.hold, wrong: shown.wrong, stamp: wordStamp_(shown.words),
+    days: TEXT_KINDS.map(function (kind) {
+      var t = shown.texts.map[b.key + '|' + kind];
+      if (!t) return null;
+      var parts = splitText_(t, b, shown.siteUrl);
+      return {
+        kind: kind, start: parts.start, middle: parts.middle, end: parts.end, headline: t.headline, lesson: t.lesson,
+        words: t.words, where: t.wordsWhere, plain: t.plain, source: t.sourceUrl
+      };
+    })
+  };
+}
+
+// Runs one change with the lock held, and sends back the bill as it now stands.
+function changeBill_(key, stamp, change) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var answer = withLock_(function () {
+    var shown = reviewBill_(ss, key);
+    if (!shown.bill) return { problem: shown.wrong[0] };
+    if (wordStamp_(shown.words) !== stamp) return { problem: 'The words changed in the Sheet after you opened this bill. Here is the newest copy.', card: reviewCard_(shown) };
+    var problem = change(shown, ss);
+    if (problem) return { problem: problem };
+    SpreadsheetApp.flush();
+    return { card: reviewCard_(reviewBill_(ss, key)) };
+  });
+  return JSON.stringify(answer && answer.ok === false ? { problem: 'The Sheet is busy. Try again in a minute.' } : answer);
+}
+
+function reviewApprove(key, stamp) {
+  return changeBill_(key, stamp, function (shown) {
+    if (shown.wrong.length) return 'This bill cannot be approved yet. ' + shown.wrong.join(' ');
+    markBill_(shown, { approval: 'approved', approved_at: new Date() });
+  });
+}
+
+function reviewTakeBack(key, stamp) {
+  return changeBill_(key, stamp, function (shown) { markBill_(shown, { approval: 'needs review', approved_at: '' }); });
+}
+
+// Word processors and phones add characters that make a text cost more.
+function plainMarks_(v) {
+  return String(v === undefined || v === null ? '' : v).replace(/\r\n?/g, '\n').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"')
+    .replace(/\u2026/g, '...').replace(/[\u00a0\u202f]/g, ' ').replace(/[\u200b\ufeff]/g, '').trim();
+}
+
+// part is "bill" or one of the five days. Her own change keeps an approved bill approved, because she has just read the words.
+function reviewSave(key, part, fields, stamp) {
+  fields = JSON.parse(fields);
+  return changeBill_(key, stamp, function (shown) {
+    if (shown.bill.rows.length > 1) return 'It has more than one row on Bills, so nothing was saved.';
+    if (part === 'bill') {
+      var row = { title_plain: oneLine_(fields.title), summary_plain: oneLine_(fields.summary), who_it_affects_plain: oneLine_(fields.affects), note: EDITED_NOTE };
+      if (!row.title_plain || !row.summary_plain) return 'The title and the summary cannot be blank.';
+      if (row.title_plain.length > 120) return 'The title is ' + row.title_plain.length + ' characters. Keep it to 120 or fewer.';
+      if (hasEmDash(row.title_plain + row.summary_plain + row.who_it_affects_plain)) return 'There is a long dash in there. Use a comma or a period.';
+      writeCells_(shown.bills.table, shown.bill.rows[0].row, [row]);
+      forgetBills_();
+      return '';
+    }
+    var t = shown.texts.map[key + '|' + part];
+    if (TEXT_KINDS.indexOf(part) === -1 || !t) return 'That day is not in the Sheet.';
+    if (t.count > 1) return 'That day has more than one row on BillTexts, so nothing was saved.';
+    var parts = splitText_(t, shown.bill, shown.siteUrl);
+    var next = Object.assign({}, t, {
+      body: parts.start + oneLine_(fields.middle) + parts.end, headline: oneLine_(fields.headline), lesson: plainMarks_(fields.lesson),
+      plain: t.words ? oneLine_(fields.plain) : t.plain
+    });
+    if (!oneLine_(fields.middle)) return 'The text cannot be blank.';
+    if (/\u2014/.test(next.body)) return 'There is a long dash in the text. Use a comma or a period.';
+    if (next.body.length > LESSON_LIMIT) return 'The text is ' + (next.body.length - LESSON_LIMIT) + ' characters too long.';
+    var problem = textProblem(next, shown.bill.url, shown.bill.id, shown.siteUrl) || lessonProblem(next);
+    if (problem) return 'Not saved: ' + problem.replace(/^it /, 'the text ') + '.';
+    writeCells_(shown.texts.table, t.rows[0].row, [{ body: next.body, lesson_headline: next.headline, lesson_body: next.lesson, plain_words: next.plain, note: EDITED_NOTE }]);
+    forgetBills_();
+    return '';
+  });
+}
+
+function oneLine_(v) {
+  return plainMarks_(v).replace(/\s+/g, ' ');
+}
+
+var REVIEW_PAGE = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<base target=\"_blank\">\n<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Gochi+Hand&family=Atkinson+Hyperlegible:wght@400;700&display=swap\">\n<style>\n:root { --paper: #FAF9F7; --ink: #1D2A1F; --forest: #2D6A2F; --deep: #1E4A20; --lime: #8CC63E; --orange: #E87722; --sage: #CFE3D8; --note: #FFF7D6; --line: rgba(30,74,32,.25);\n  --marker: Caveat, \"Segoe Print\", cursive; --hand: \"Gochi Hand\", Caveat, cursive; --body: \"Atkinson Hyperlegible\", Verdana, sans-serif; }\n* { box-sizing: border-box; }\nhtml, body { height: 100%; margin: 0; }\nbody { display: grid; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); background: var(--paper); color: var(--ink); font: 16px/1.45 var(--body); }\n[hidden] { display: none !important; }\nh1, h2, h3, p, ul { margin: 0; }\nbutton, textarea, input { font: inherit; color: inherit; }\nbutton { cursor: pointer; }\n:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }\n#side { overflow: auto; padding: 18px 12px 18px 16px; background: var(--sage); }\n#side h2 { font: 700 30px/1 var(--marker); color: var(--deep); }\n#side .all { margin: 4px 0 14px; }\n.cat { display: block; width: 100%; padding: 8px 10px; border: 0; background: transparent; text-align: left; line-height: 1.25; }\n.cat[aria-pressed=\"true\"] { background: var(--paper); }\n.cat:hover { background: rgba(250,249,247,.6); }\n.cat b { display: block; font-weight: 400; }\n.cat .dots { display: flex; align-items: center; gap: 5px; margin-top: 5px; font-size: 14px; }\n.dot { width: 15px; height: 15px; border: 2px solid var(--deep); border-radius: 50%; }\n.dot.on { background: var(--orange); border-color: var(--orange); }\n.dots span:last-child { margin-left: 3px; }\n#main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }\n#head { padding: 16px 24px 12px; }\n#head .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 15px; }\n#no { font-weight: 700; font-size: 18px; color: var(--deep); }\n.state { padding: 1px 10px; background: var(--note); }\n.state.ok { background: var(--forest); color: var(--paper); }\n#title { margin-top: 4px; font: 700 34px/1 var(--marker); color: var(--deep); }\na { color: var(--deep); }\n#wrong { margin-top: 10px; padding: 8px 12px; border: 2px solid var(--orange); background: #FFFFFF; }\n#body { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 24px; min-height: 0; padding: 0 24px; }\n#phone { display: flex; flex-direction: column; min-height: 0; border: 9px solid var(--ink); border-bottom: 0; border-radius: 38px 38px 0 0; background: #FFFFFF; overflow: hidden; }\n#phone > p { padding: 12px 10px 8px; border-bottom: 1px solid var(--line); text-align: center; font-weight: 700; font-size: 14px; }\n#texts { overflow: auto; padding: 6px 12px 16px; }\n.when { margin: 12px 0 4px; text-align: center; font-size: 13px; }\n.bubble { display: block; width: 94%; padding: 11px 13px; border: 3px solid transparent; border-radius: 16px 16px 16px 4px; background: #E9EFEA; text-align: left; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }\n.bubble:hover { border-color: var(--lime); }\n.bubble[aria-pressed=\"true\"] { border-color: var(--orange); background: var(--note); }\n.bubble .links { color: #1b5aa6; text-decoration: underline; }\n#paper { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #FFFFFF; box-shadow: 3px 7px 0 rgba(0,0,0,.08); }\n#tabs { display: flex; flex-wrap: wrap; border-bottom: 3px solid var(--deep); }\n#tabs button { padding: 9px 9px; border: 0; background: transparent; font: 19px/1.1 var(--hand); color: var(--deep); }\n#tabs button[aria-selected=\"true\"] { background: var(--deep); color: var(--paper); }\n#read { flex: 1; overflow: auto; padding: 16px 20px 24px; }\n#read h3 { margin: 16px 0 3px; font: 22px/1.1 var(--hand); color: var(--deep); }\n#read h3:first-child { margin-top: 0; }\n#read .headline { font: 700 28px/1.05 var(--marker); color: var(--deep); }\n#read p + p, #read ul + p, #read p + ul { margin-top: 10px; }\n#read ul { padding-left: 22px; }\n#read li::marker { color: var(--orange); }\n.quote { margin-top: 16px; padding: 12px 14px; background: var(--sage); }\n.quote p { font-family: \"Courier New\", monospace; font-weight: 700; font-size: 15px; }\n.plain { margin: 0 0 0 16px; padding: 12px 14px; background: var(--deep); color: var(--paper); }\n.top { float: right; margin: 0 0 8px 12px; }\n.small { min-height: 36px; padding: 5px 14px; border: 2px solid var(--deep); background: #FFFFFF; color: var(--deep); }\n.small:hover { background: var(--note); }\nlabel { display: block; margin-top: 14px; font: 21px/1.1 var(--hand); color: var(--deep); }\nlabel:first-child { margin-top: 0; }\ntextarea { display: block; width: 100%; margin-top: 4px; padding: 9px 11px; border: 2px solid var(--deep); border-radius: 0; background: #FFFFFF; line-height: 1.45; resize: vertical; }\n.hint { margin-top: 3px; font-size: 14px; }\n.hint.over { font-weight: 700; color: #A34A0C; }\n.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }\n#foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 24px; background: var(--paper); border-top: 1px solid var(--line); }\n#say { flex: 1 1 240px; min-width: 0; }\n#say.bad { font-weight: 700; color: #A34A0C; }\n.big { min-height: 50px; padding: 6px 24px; border: 0; background: var(--forest); color: var(--paper); font: 700 27px/1 var(--marker); }\n.big:hover { background: var(--deep); }\nbutton:disabled { opacity: .5; cursor: default; }\n#wait { grid-column: 1 / -1; grid-row: 1; place-self: center; text-align: center; font: 30px/1.2 var(--hand); color: var(--deep); }\n@media (max-width: 900px) {\n  body { grid-template-columns: 190px minmax(0, 1fr); }\n  #body { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 14px; padding: 0 14px; }\n  #head, #foot { padding-left: 14px; padding-right: 14px; }\n}\n<\/style>\n<\/head>\n<body>\n<p id=\"wait\" role=\"status\">Getting your bills. This takes a few seconds.<\/p>\n<nav id=\"side\" aria-label=\"Categories\" hidden>\n<h2>Your bills<\/h2>\n<p class=\"all\" id=\"all\"><\/p>\n<div id=\"cats\"><\/div>\n<\/nav>\n<main id=\"main\" hidden>\n<header id=\"head\">\n<div class=\"line\"><span id=\"no\"><\/span><span class=\"state\" id=\"state\"><\/span><span id=\"topics\"><\/span><a id=\"url\">Read the real bill<\/a><\/div>\n<h1 id=\"title\" tabindex=\"-1\"><\/h1>\n<div id=\"wrong\" hidden><\/div>\n<\/header>\n<div id=\"body\">\n<section id=\"phone\" aria-label=\"The five texts\"><p>Intentional Data Collective<\/p><div id=\"texts\"><\/div><\/section>\n<section id=\"paper\"><div id=\"tabs\" role=\"tablist\"><\/div><div id=\"read\" role=\"tabpanel\"><\/div><\/section>\n<\/div>\n<footer id=\"foot\">\n<p id=\"say\" role=\"status\"><\/p>\n<button type=\"button\" class=\"small\" id=\"back\">Back<\/button>\n<button type=\"button\" class=\"small\" id=\"skip\">Skip for now<\/button>\n<button type=\"button\" class=\"small\" id=\"undo\">Take back approval<\/button>\n<button type=\"button\" class=\"big\" id=\"approve\">Approve and next<\/button>\n<\/footer>\n<\/main>\n<script>\n(function () {\n  'use strict';\n  var DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];\n  var PARTS = ['What it would do', 'Who it affects', \"Who's behind it\", 'Questions to ask', 'Where it stands'];\n  var $ = function (id) { return document.getElementById(id); };\n  var data = null, now = null, part = 0, only = '', editing = false, busy = false, skipped = {}, trail = [];\n\n  function el(tag, cls, text) {\n    var n = document.createElement(tag);\n    if (cls) n.className = cls;\n    if (text !== undefined) n.textContent = text;\n    return n;\n  }\n  function button(cls, text, go) {\n    var b = el('button', cls, text);\n    b.type = 'button';\n    b.addEventListener('click', go);\n    return b;\n  }\n  function call(name, args, done) {\n    busy = true; paintFoot();\n    var run = google.script.run\n      .withSuccessHandler(function (text) { busy = false; done(JSON.parse(text)); paintFoot(); })\n      .withFailureHandler(function () { busy = false; paintFoot(); say(\"That didn't save. Check your internet and try again.\", true); });\n    run[name].apply(run, args);\n  }\n  function say(text, bad) { $('say').textContent = text; $('say').className = bad ? 'bad' : ''; }\n\n  // ---------- which bill ----------\n\n  function inTopic(b) { return !only || b.topics.indexOf(only) !== -1; }\n  function tally(id) {\n    var all = data.bills.filter(function (b) { return b.topics.indexOf(id) !== -1; });\n    return { all: all.length, done: all.filter(function (b) { return b.approved; }).length, goal: Math.min(data.perTopic, all.length) };\n  }\n  // Fill the emptiest need first: a bill in a category that is still short of 3, by priority. Then everything else.\n  function nextBill() {\n    var left = data.bills.filter(function (b) { return !b.approved && !b.hold && !skipped[b.key] && inTopic(b); });\n    return left.filter(function (b) { return b.topics.some(function (t) { var n = tally(t); return n.done < n.goal; }); })[0] || left[0] || null;\n  }\n  function leave(go) {\n    if (editing && !window.confirm('Leave without saving your changes?')) return;\n    if (editing) { editing = false; paintTexts(); }\n    go();\n  }\n  function open(b, back) {\n    if (now && !back && now !== b) trail.push(now.key);\n    now = b; part = 0; editing = false;\n    paint();\n    $('texts').scrollTop = 0;\n    $('title').focus({ preventScroll: true });\n  }\n  function onward() {\n    var b = nextBill();\n    if (b) return open(b);\n    paint();\n    say(data.bills.every(function (x) { return x.approved || !inTopic(x); }) ? 'Every bill here is approved.' : 'That was the last one here, apart from any you skipped. Pick a category on the left to see them.');\n  }\n\n  // ---------- painting ----------\n\n  function paint() { paintSide(); paintHead(); paintTexts(); paintTabs(); paintRead(); paintFoot(); }\n\n  function paintSide() {\n    var done = data.bills.filter(function (b) { return b.approved; }).length;\n    var short = data.topics.filter(function (t) { var n = tally(t.id); return n.done < n.goal; }).length;\n    $('all').textContent = done + ' of ' + data.bills.length + ' approved. ' + (short ? short + (short === 1 ? ' category still needs' : ' categories still need') + ' more.' : 'Every category has enough to open.');\n    $('cats').replaceChildren.apply($('cats'), [{ id: '', label: 'All categories' }].concat(data.topics).map(function (t) {\n      var b = button('cat', '', function () { leave(function () { only = t.id; skipped = {}; var n = nextBill() || data.bills.filter(inTopic)[0]; if (n) open(n); else paint(); say(''); }); });\n      b.setAttribute('aria-pressed', String(only === t.id));\n      b.append(el('b', '', t.label));\n      if (t.id) {\n        var n = tally(t.id), dots = el('span', 'dots');\n        for (var i = 0; i < n.goal; i++) dots.append(el('span', 'dot' + (i < n.done ? ' on' : '')));\n        dots.append(el('span', '', n.done + ' of ' + n.all));\n        b.append(dots);\n      }\n      return b;\n    }));\n  }\n\n  function paintHead() {\n    $('no').textContent = now.id;\n    $('state').textContent = now.approved ? 'Approved' : now.hold ? 'On hold' : 'Needs your review';\n    $('state').className = 'state' + (now.approved ? ' ok' : '');\n    $('topics').textContent = now.topics.map(function (id) { var t = data.topics.filter(function (x) { return x.id === id; })[0]; return t ? t.label : id; }).join(', ');\n    $('url').href = /^https:\\/\\/capitol\\.texas\\.gov\\//.test(now.url) ? now.url : 'https://capitol.texas.gov/';\n    $('title').textContent = now.title;\n    $('wrong').hidden = !now.wrong.length;\n    $('wrong').textContent = now.wrong.length ? 'This one needs a fix before you can approve it: ' + now.wrong.join(' ') : '';\n  }\n\n  function paintTexts() {\n    var out = [];\n    now.days.forEach(function (d, i) {\n      out.push(el('p', 'when', DAYS[i] + ' 10:00 AM'));\n      var b = button('bubble', '', function () { leave(function () { part = i + 1; paintTexts(); paintTabs(); paintRead(); }); });\n      b.setAttribute('aria-pressed', String(part === i + 1));\n      if (d) b.append(document.createTextNode(d.start + d.middle + (d.end ? ' ' : '')), el('span', 'links', d.end.trim()));\n      else b.append('This day is missing from the Sheet.');\n      out.push(b);\n    });\n    var box = $('texts'), at = box.scrollTop;\n    box.replaceChildren.apply(box, out);\n    box.scrollTop = at;\n  }\n\n  function paintTabs() {\n    $('tabs').replaceChildren.apply($('tabs'), ['The bill'].concat(DAYS).map(function (name, i) {\n      var b = button('', name, function () {\n        leave(function () {\n          part = i; paintTexts(); paintTabs(); paintRead();\n          if (i) $('texts').querySelectorAll('.bubble')[i - 1].scrollIntoView({ block: 'nearest' });\n          $('tabs').children[i].focus();\n        });\n      });\n      b.setAttribute('role', 'tab');\n      b.setAttribute('aria-selected', String(part === i));\n      return b;\n    }));\n  }\n\n  // The same rules the app uses: a blank line starts a paragraph and \"- \" starts a list item.\n  function writeBody(text) {\n    var out = [];\n    text.split(/\\n\\s*\\n/).forEach(function (block) {\n      var list = null, words = [];\n      function flush() { if (words.length) out.push(el('p', '', words.join(' '))); words = []; }\n      block.split('\\n').map(function (l) { return l.trim(); }).filter(Boolean).forEach(function (l) {\n        if (l.indexOf('- ') === 0) {\n          flush();\n          if (!list) { list = el('ul'); out.push(list); }\n          list.append(el('li', '', l.slice(2)));\n        } else { list = null; words.push(l); }\n      });\n      flush();\n    });\n    return out;\n  }\n\n  function paintRead() {\n    var d = part ? now.days[part - 1] : null, out = [];\n    if (editing) return paintEdit(d);\n    if (!part || d) out.push(button('small top', 'Fix the wording', function () { editing = true; paintRead(); paintFoot(); say(''); }));\n    if (!part) {\n      [['What it does', now.summary], ['Who it affects', now.affects], ['Who filed it', now.author], ['Where it stands', now.status],\n        ['Bills with the same idea', now.matches.join(', ')]].forEach(function (x) { if (x[1]) out.push(el('h3', '', x[0]), el('p', '', x[1])); });\n    } else if (d) {\n      out.push(el('h3', '', PARTS[part - 1] + ': the longer lesson in the app'), el('p', 'headline', d.headline));\n      out = out.concat(writeBody(d.lesson));\n      if (d.words) {\n        var q = el('div', 'quote'), p = el('div', 'plain');\n        q.append(el('h3', '', \"The bill's own words\"), el('p', '', d.words), el('div', 'hint', d.where));\n        p.append('In plain words: ' + d.plain);\n        out.push(q, p);\n      }\n      var s = el('p', 'hint', 'Where this comes from: '), a = el('a', '', d.source);\n      if (/^https:\\/\\/([\\w-]+\\.)*texas\\.gov\\//.test(d.source)) a.href = d.source;\n      s.append(a);\n      s.style.marginTop = '16px';\n      out.push(s);\n    } else out.push(el('p', '', 'This day is missing from the Sheet.'));\n    $('read').replaceChildren.apply($('read'), out);\n    $('read').scrollTop = 0;\n  }\n\n  function paintEdit(d) {\n    var boxes = {}, out = [];\n    function field(name, label, text, rows, limit, extra) {\n      var l = el('label', '', label), t = el('textarea'), h = el('p', 'hint');\n      t.id = 'f-' + name; l.htmlFor = t.id; t.rows = rows; t.value = text;\n      function count() {\n        var left = limit - t.value.trim().length - (extra || 0);\n        h.textContent = left >= 0 ? left + ' characters left' : -left + ' characters too long';\n        h.className = 'hint' + (left < 0 ? ' over' : '');\n      }\n      if (limit) { t.addEventListener('input', count); count(); }\n      boxes[name] = t;\n      out.push(l, t);\n      if (limit) out.push(h);\n    }\n    if (!part) {\n      field('title', 'Title', now.title, 2, 120);\n      field('summary', 'What it does', now.summary, 4);\n      field('affects', 'Who it affects', now.affects, 3);\n    } else {\n      field('middle', 'The text message', d.middle, 7, data.textLimit, d.start.length + d.end.length);\n      boxes.middle.addEventListener('input', function () { $('texts').querySelectorAll('.bubble')[part - 1].firstChild.data = d.start + boxes.middle.value.trim() + (d.end ? ' ' : ''); });\n      if (d.end) out.push(el('p', 'hint', 'The phone shows your change as you type. The opening and the two links are added for you.'));\n      field('headline', 'Lesson headline', d.headline, 2, data.limits.headline);\n      field('lesson', 'The longer lesson', d.lesson, 12, data.limits.lesson);\n      out.push(el('p', 'hint', 'Leave a blank line between paragraphs. Start a line with a dash and a space to make a list.'));\n      if (d.words) { out.push(el('h3', '', \"The bill's own words (these stay as they are)\"), el('p', '', d.words)); field('plain', 'In plain words', d.plain, 3, data.limits.plain); }\n    }\n    if (now.approved) out.push(el('p', 'hint', 'This bill is approved, so what you save goes live.'));\n    var row = el('div', 'row');\n    var save = button('big', 'Save', function () {\n      if (busy) return;\n      var fields = {};\n      Object.keys(boxes).forEach(function (k) { fields[k] = boxes[k].value; });\n      say('Saving.');\n      call('reviewSave', [now.key, part ? d.kind : 'bill', JSON.stringify(fields), now.stamp], function (r) {\n        if (r.problem) { say(r.problem, true); if (r.card) { swap(r.card); editing = false; paint(); } return; }\n        swap(r.card); editing = false; paint(); say('Saved.');\n      });\n    });\n    row.append(save, button('small', 'Cancel', function () { editing = false; paintTexts(); paintRead(); paintFoot(); say(''); }));\n    out.push(row);\n    $('read').replaceChildren.apply($('read'), out);\n    $('read').scrollTop = 0;\n    $('read').querySelector('textarea').focus();\n  }\n\n  function swap(card) {\n    data.bills = data.bills.map(function (b) { return b.key === card.key ? card : b; });\n    if (now.key === card.key) now = card;\n  }\n\n  function paintFoot() {\n    if (!now) return;\n    $('approve').hidden = now.approved;\n    $('undo').hidden = !now.approved;\n    $('skip').textContent = now.approved ? 'Next one to review' : 'Skip for now';\n    $('approve').disabled = busy || editing || now.wrong.length > 0;\n    $('undo').disabled = $('skip').disabled = busy || editing;\n    $('back').disabled = busy || editing || !trail.length;\n    var save = $('read').querySelector('.row .big');\n    if (save) save.disabled = busy;\n  }\n\n  // ---------- buttons ----------\n\n  $('approve').addEventListener('click', function () {\n    var was = now;\n    say('Approving ' + was.id + '.');\n    call('reviewApprove', [was.key, was.stamp], function (r) {\n      if (r.card) swap(r.card);\n      if (r.problem) { paint(); say(r.problem, true); return; }\n      onward();\n      if (now.key !== was.key) say(was.id + ' is approved.');\n    });\n  });\n  $('undo').addEventListener('click', function () {\n    call('reviewTakeBack', [now.key, now.stamp], function (r) {\n      if (r.card) swap(r.card);\n      paint();\n      say(r.problem || now.id + ' needs your review again.', !!r.problem);\n    });\n  });\n  $('skip').addEventListener('click', function () { skipped[now.key] = true; say(''); onward(); });\n  $('back').addEventListener('click', function () {\n    var key = trail.pop(), b = data.bills.filter(function (x) { return x.key === key; })[0];\n    if (b) { say(''); open(b, true); }\n  });\n\n  function load() {\n    google.script.run.withSuccessHandler(function (text) {\n      data = JSON.parse(text);\n      if (!data.bills.length) { $('wait').textContent = 'There are no bills yet. Close this, then choose AI Policy and Add bills to review.'; return; }\n      $('wait').hidden = true; $('side').hidden = false; $('main').hidden = false;\n      open(nextBill() || data.bills[0]);\n    }).withFailureHandler(function (e) {\n      $('wait').textContent = \"The bills didn't load. Close this window and open it again. \" + (e && e.message ? '(' + e.message + ')' : '');\n    }).reviewLoad();\n  }\n  load();\n})();\n<\/script>\n<\/body>\n<\/html>\n";
+
 // Everything that touches Google services. Core.js is joined above this file in dist/Code.gs.
 
 // ---------- web app ----------
@@ -2230,6 +2357,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('AI Policy')
     .addItem('Finish setup', 'menuFinishSetup')
     .addItem('Add bills to review', 'menuAddBills')
+    .addItem('Review the bills', 'menuReview')
     .addItem('Approve the bill on this row', 'menuApproveBill')
     .addItem('Approve the invitation on this row', 'menuApproveInvite')
     .addItem('Text me the message on this row', 'menuTextMe')
@@ -2414,13 +2542,17 @@ function menuAddBills() {
 // Call with the lock held. Approved words are replaced only by a newer text_version.
 function addBills_(seed) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var added = 0, replaced = 0, kept = 0;
+  var added = 0, replaced = 0, kept = 0, yours = [];
   // Read once and added in one go. A long list row by row would run past Google's six minutes.
   var bills = readBills_(ss), texts = readTexts_(ss);
   var newBills = [], newTexts = [];
   seed.forEach(function (bill) {
     var old = bills.byKey[billKey(bill.bill_id)];
     var replace = Boolean(old) && newerVersion(bill.text_version, old.version);
+    if (replace && hasEdits_(bills, texts, old)) {
+      yours.push(old.id);
+      replace = false;
+    }
     putTexts_(texts, bill, replace || !old, newTexts);
     var row = {
       bill_id: bill.bill_id, topic: bill.topics.join(', '), priority: bill.priority, title_plain: bill.title_plain,
@@ -2449,7 +2581,15 @@ function addBills_(seed) {
   if (newBills.length) appendRows_(bills.table, newBills);
   forgetBills_();
   return 'Added ' + added + ' new bill(s). Updated words on ' + replaced + '. Left ' + kept + ' as they were, apart from priority and matching bills.\n\n' +
-    'New and updated bills need review. Open the Bills tab, click a row, then choose Approve the bill on this row.';
+    (yours.length ? 'These have newer words, and were left alone because you changed the wording yourself: ' + yours.join(', ') + '.\n\n' : '') +
+    'New and updated bills need review. Choose AI Policy, then Review the bills.';
+}
+
+function hasEdits_(bills, texts, bill) {
+  return bill.rows.some(function (r) { return cellText_(bills.table, r, 'note') === EDITED_NOTE; }) || TEXT_KINDS.some(function (kind) {
+    var t = texts.map[bill.key + '|' + kind];
+    return t && t.rows.some(function (r) { return cellText_(texts.table, r, 'note') === EDITED_NOTE; });
+  });
 }
 
 // New rows go on "fresh" for the caller to add.
@@ -2489,10 +2629,24 @@ function activeRow_(ss, names, idColumn) {
   return row && cellText_(table, row, idColumn) ? { table: table, row: row } : null;
 }
 
+function loadReview_(ss) {
+  return { bills: readBills_(ss), texts: readTexts_(ss), siteUrl: readSettings_(ss).siteUrl };
+}
+
+// Call with the lock held. Sets the approval on a bill and its five days together.
+function markBill_(shown, approval) {
+  TEXT_KINDS.forEach(function (kind) {
+    var t = shown.texts.map[shown.bill.key + '|' + kind];
+    if (t) writeCells_(shown.texts.table, t.rows[0].row, [approval]);
+  });
+  writeCells_(shown.bills.table, shown.bill.rows[0].row, [approval]);
+  forgetBills_();
+}
+
 // Everything the owner is asked to approve, and what stands in the way.
-function reviewBill_(ss, key) {
-  var bills = readBills_(ss);
-  var texts = readTexts_(ss);
+function reviewBill_(ss, key, loaded) {
+  loaded = loaded || loadReview_(ss);
+  var bills = loaded.bills, texts = loaded.texts;
   var bill = bills.byKey[key];
   if (!bill) return { bill: null, wrong: ['There is no row for this bill on the Bills tab.'] };
   var wrong = [];
@@ -2506,14 +2660,14 @@ function reviewBill_(ss, key) {
     'Bills that match it: ' + (bill.matches.join(', ') || 'none'), 'Bill: ' + bill.url, 'History: ' + bill.historyUrl];
   TEXT_KINDS.forEach(function (kind) {
     var t = texts.map[key + '|' + kind];
-    var problem = textProblem(t, bill.url, bill.id, readSettings_(ss).siteUrl) || lessonProblem(t);
+    var problem = textProblem(t, bill.url, bill.id, loaded.siteUrl) || lessonProblem(t);
     if (problem) wrong.push('The ' + kind + ' day: ' + problem + '.');
     if (!t) return;
     lines.push('', '--- ' + kind + ' ---', 'Text: ' + t.body, 'Source: ' + t.sourceUrl, 'Excerpt: ' + t.sourceExcerpt,
       'Lesson: ' + t.headline, t.lesson);
     if (t.words) lines.push('The bill says (' + t.wordsWhere + '): ' + t.words, 'In plain words: ' + t.plain);
   });
-  return { bill: bill, bills: bills, texts: texts, wrong: wrong, words: lines.join('\n') };
+  return { bill: bill, bills: bills, texts: texts, siteUrl: loaded.siteUrl, wrong: wrong, words: lines.join('\n') };
 }
 
 function menuApproveBill() {
@@ -2532,12 +2686,7 @@ function menuApproveBill() {
     if (current.wrong.length || current.words !== shown.words) {
       return 'The words changed while you were reading, so nothing was approved. Try again.';
     }
-    var approval = { approval: 'approved', approved_at: new Date() };
-    TEXT_KINDS.forEach(function (kind) {
-      writeCells_(current.texts.table, current.texts.map[key + '|' + kind].rows[0].row, [approval]);
-    });
-    writeCells_(current.bills.table, current.bill.rows[0].row, [approval]);
-    forgetBills_();
+    markBill_(current, { approval: 'approved', approved_at: new Date() });
     return 'Approved ' + current.bill.id + '.';
   });
   ui.alert(typeof message === 'string' ? message : 'The Sheet is busy. Try again in a minute.');

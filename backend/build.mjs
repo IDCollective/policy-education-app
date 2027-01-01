@@ -16,7 +16,10 @@ export function build() {
   const core = readFileSync(at('./src/Core.js'), 'utf8').replace(/^if \(typeof module !== 'undefined'\).*\n?/m, '');
   const hearings = readFileSync(at('./src/Hearings.js'), 'utf8');
   const code = readFileSync(at('./src/Code.js'), 'utf8');
-  return '// Made by backend/build.mjs. Edit the files in backend/src, not this one.\n' + core.trimEnd() + '\n\n' + hearings.trimEnd() + '\n\n' + code;
+  const review = readFileSync(at('./src/Review.js'), 'utf8');
+  // The review window travels inside the code, so there is no extra file to paste.
+  const page = 'var REVIEW_PAGE = ' + JSON.stringify(readFileSync(at('./src/review.html'), 'utf8')).replace(/<\//g, '<\\/').replace(/[\u2028\u2029]/g, '') + ';\n';
+  return '// Made by backend/build.mjs. Edit the files in backend/src, not this one.\n' + [core, hearings, review, page, code].map((s) => s.trimEnd()).join('\n\n') + '\n';
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

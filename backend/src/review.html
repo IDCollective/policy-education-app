@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base target="_blank">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Gochi+Hand&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+:root { --paper: #FAF9F7; --ink: #1D2A1F; --forest: #2D6A2F; --deep: #1E4A20; --lime: #8CC63E; --orange: #E87722; --sage: #CFE3D8; --note: #FFF7D6; --line: rgba(30,74,32,.25);
+  --marker: Caveat, "Segoe Print", cursive; --hand: "Gochi Hand", Caveat, cursive; --body: "Atkinson Hyperlegible", Verdana, sans-serif; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); background: var(--paper); color: var(--ink); font: 16px/1.45 var(--body); }
+[hidden] { display: none !important; }
+h1, h2, h3, p, ul { margin: 0; }
+button, textarea, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+#side { overflow: auto; padding: 18px 12px 18px 16px; background: var(--sage); }
+#side h2 { font: 700 30px/1 var(--marker); color: var(--deep); }
+#side .all { margin: 4px 0 14px; }
+.cat { display: block; width: 100%; padding: 8px 10px; border: 0; background: transparent; text-align: left; line-height: 1.25; }
+.cat[aria-pressed="true"] { background: var(--paper); }
+.cat:hover { background: rgba(250,249,247,.6); }
+.cat b { display: block; font-weight: 400; }
+.cat .dots { display: flex; align-items: center; gap: 5px; margin-top: 5px; font-size: 14px; }
+.dot { width: 15px; height: 15px; border: 2px solid var(--deep); border-radius: 50%; }
+.dot.on { background: var(--orange); border-color: var(--orange); }
+.dots span:last-child { margin-left: 3px; }
+#main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+#head { padding: 16px 24px 12px; }
+#head .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 15px; }
+#no { font-weight: 700; font-size: 18px; color: var(--deep); }
+.state { padding: 1px 10px; background: var(--note); }
+.state.ok { background: var(--forest); color: var(--paper); }
+#title { margin-top: 4px; font: 700 34px/1 var(--marker); color: var(--deep); }
+a { color: var(--deep); }
+#wrong { margin-top: 10px; padding: 8px 12px; border: 2px solid var(--orange); background: #FFFFFF; }
+#body { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 24px; min-height: 0; padding: 0 24px; }
+#phone { display: flex; flex-direction: column; min-height: 0; border: 9px solid var(--ink); border-bottom: 0; border-radius: 38px 38px 0 0; background: #FFFFFF; overflow: hidden; }
+#phone > p { padding: 12px 10px 8px; border-bottom: 1px solid var(--line); text-align: center; font-weight: 700; font-size: 14px; }
+#texts { overflow: auto; padding: 6px 12px 16px; }
+.when { margin: 12px 0 4px; text-align: center; font-size: 13px; }
+.bubble { display: block; width: 94%; padding: 11px 13px; border: 3px solid transparent; border-radius: 16px 16px 16px 4px; background: #E9EFEA; text-align: left; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.bubble:hover { border-color: var(--lime); }
+.bubble[aria-pressed="true"] { border-color: var(--orange); background: var(--note); }
+.bubble .links { color: #1b5aa6; text-decoration: underline; }
+#paper { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #FFFFFF; box-shadow: 3px 7px 0 rgba(0,0,0,.08); }
+#tabs { display: flex; flex-wrap: wrap; border-bottom: 3px solid var(--deep); }
+#tabs button { padding: 9px 9px; border: 0; background: transparent; font: 19px/1.1 var(--hand); color: var(--deep); }
+#tabs button[aria-selected="true"] { background: var(--deep); color: var(--paper); }
+#read { flex: 1; overflow: auto; padding: 16px 20px 24px; }
+#read h3 { margin: 16px 0 3px; font: 22px/1.1 var(--hand); color: var(--deep); }
+#read h3:first-child { margin-top: 0; }
+#read .headline { font: 700 28px/1.05 var(--marker); color: var(--deep); }
+#read p + p, #read ul + p, #read p + ul { margin-top: 10px; }
+#read ul { padding-left: 22px; }
+#read li::marker { color: var(--orange); }
+.quote { margin-top: 16px; padding: 12px 14px; background: var(--sage); }
+.quote p { font-family: "Courier New", monospace; font-weight: 700; font-size: 15px; }
+.plain { margin: 0 0 0 16px; padding: 12px 14px; background: var(--deep); color: var(--paper); }
+.top { float: right; margin: 0 0 8px 12px; }
+.small { min-height: 36px; padding: 5px 14px; border: 2px solid var(--deep); background: #FFFFFF; color: var(--deep); }
+.small:hover { background: var(--note); }
+label { display: block; margin-top: 14px; font: 21px/1.1 var(--hand); color: var(--deep); }
+label:first-child { margin-top: 0; }
+textarea { display: block; width: 100%; margin-top: 4px; padding: 9px 11px; border: 2px solid var(--deep); border-radius: 0; background: #FFFFFF; line-height: 1.45; resize: vertical; }
+.hint { margin-top: 3px; font-size: 14px; }
+.hint.over { font-weight: 700; color: #A34A0C; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+#foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 24px; background: var(--paper); border-top: 1px solid var(--line); }
+#say { flex: 1 1 240px; min-width: 0; }
+#say.bad { font-weight: 700; color: #A34A0C; }
+.big { min-height: 50px; padding: 6px 24px; border: 0; background: var(--forest); color: var(--paper); font: 700 27px/1 var(--marker); }
+.big:hover { background: var(--deep); }
+button:disabled { opacity: .5; cursor: default; }
+#wait { grid-column: 1 / -1; grid-row: 1; place-self: center; text-align: center; font: 30px/1.2 var(--hand); color: var(--deep); }
+@media (max-width: 900px) {
+  body { grid-template-columns: 190px minmax(0, 1fr); }
+  #body { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 14px; padding: 0 14px; }
+  #head, #foot { padding-left: 14px; padding-right: 14px; }
+}
+</style>
+</head>
+<body>
+<p id="wait" role="status">Getting your bills. This takes a few seconds.</p>
+<nav id="side" aria-label="Categories" hidden>
+<h2>Your bills</h2>
+<p class="all" id="all"></p>
+<div id="cats"></div>
+</nav>
+<main id="main" hidden>
+<header id="head">
+<div class="line"><span id="no"></span><span class="state" id="state"></span><span id="topics"></span><a id="url">Read the real bill</a></div>
+<h1 id="title" tabindex="-1"></h1>
+<div id="wrong" hidden></div>
+</header>
+<div id="body">
+<section id="phone" aria-label="The five texts"><p>Intentional Data Collective</p><div id="texts"></div></section>
+<section id="paper"><div id="tabs" role="tablist"></div><div id="read" role="tabpanel"></div></section>
+</div>
+<footer id="foot">
+<p id="say" role="status"></p>
+<button type="button" class="small" id="back">Back</button>
+<button type="button" class="small" id="skip">Skip for now</button>
+<button type="button" class="small" id="undo">Take back approval</button>
+<button type="button" class="big" id="approve">Approve and next</button>
+</footer>
+</main>
+<script>
+(function () {
+  'use strict';
+  var DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  var PARTS = ['What it would do', 'Who it affects', "Who's behind it", 'Questions to ask', 'Where it stands'];
+  var $ = function (id) { return document.getElementById(id); };
+  var data = null, now = null, part = 0, only = '', editing = false, busy = false, skipped = {}, trail = [];
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  function button(cls, text, go) {
+    var b = el('button', cls, text);
+    b.type = 'button';
+    b.addEventListener('click', go);
+    return b;
+  }
+  function call(name, args, done) {
+    busy = true; paintFoot();
+    var run = google.script.run
+      .withSuccessHandler(function (text) { busy = false; done(JSON.parse(text)); paintFoot(); })
+      .withFailureHandler(function () { busy = false; paintFoot(); say("That didn't save. Check your internet and try again.", true); });
+    run[name].apply(run, args);
+  }
+  function say(text, bad) { $('say').textContent = text; $('say').className = bad ? 'bad' : ''; }
+
+  // ---------- which bill ----------
+
+  function inTopic(b) { return !only || b.topics.indexOf(only) !== -1; }
+  function tally(id) {
+    var all = data.bills.filter(function (b) { return b.topics.indexOf(id) !== -1; });
+    return { all: all.length, done: all.filter(function (b) { return b.approved; }).length, goal: Math.min(data.perTopic, all.length) };
+  }
+  // Fill the emptiest need first: a bill in a category that is still short of 3, by priority. Then everything else.
+  function nextBill() {
+    var left = data.bills.filter(function (b) { return !b.approved && !b.hold && !skipped[b.key] && inTopic(b); });
+    return left.filter(function (b) { return b.topics.some(function (t) { var n = tally(t); return n.done < n.goal; }); })[0] || left[0] || null;
+  }
+  function leave(go) {
+    if (editing && !window.confirm('Leave without saving your changes?')) return;
+    if (editing) { editing = false; paintTexts(); }
+    go();
+  }
+  function open(b, back) {
+    if (now && !back && now !== b) trail.push(now.key);
+    now = b; part = 0; editing = false;
+    paint();
+    $('texts').scrollTop = 0;
+    $('title').focus({ preventScroll: true });
+  }
+  function onward() {
+    var b = nextBill();
+    if (b) return open(b);
+    paint();
+    say(data.bills.every(function (x) { return x.approved || !inTopic(x); }) ? 'Every bill here is approved.' : 'That was the last one here, apart from any you skipped. Pick a category on the left to see them.');
+  }
+
+  // ---------- painting ----------
+
+  function paint() { paintSide(); paintHead(); paintTexts(); paintTabs(); paintRead(); paintFoot(); }
+
+  function paintSide() {
+    var done = data.bills.filter(function (b) { return b.approved; }).length;
+    var short = data.topics.filter(function (t) { var n = tally(t.id); return n.done < n.goal; }).length;
+    $('all').textContent = done + ' of ' + data.bills.length + ' approved. ' + (short ? short + (short === 1 ? ' category still needs' : ' categories still need') + ' more.' : 'Every category has enough to open.');
+    $('cats').replaceChildren.apply($('cats'), [{ id: '', label: 'All categories' }].concat(data.topics).map(function (t) {
+      var b = button('cat', '', function () { leave(function () { only = t.id; skipped = {}; var n = nextBill() || data.bills.filter(inTopic)[0]; if (n) open(n); else paint(); say(''); }); });
+      b.setAttribute('aria-pressed', String(only === t.id));
+      b.append(el('b', '', t.label));
+      if (t.id) {
+        var n = tally(t.id), dots = el('span', 'dots');
+        for (var i = 0; i < n.goal; i++) dots.append(el('span', 'dot' + (i < n.done ? ' on' : '')));
+        dots.append(el('span', '', n.done + ' of ' + n.all));
+        b.append(dots);
+      }
+      return b;
+    }));
+  }
+
+  function paintHead() {
+    $('no').textContent = now.id;
+    $('state').textContent = now.approved ? 'Approved' : now.hold ? 'On hold' : 'Needs your review';
+    $('state').className = 'state' + (now.approved ? ' ok' : '');
+    $('topics').textContent = now.topics.map(function (id) { var t = data.topics.filter(function (x) { return x.id === id; })[0]; return t ? t.label : id; }).join(', ');
+    $('url').href = /^https:\/\/capitol\.texas\.gov\//.test(now.url) ? now.url : 'https://capitol.texas.gov/';
+    $('title').textContent = now.title;
+    $('wrong').hidden = !now.wrong.length;
+    $('wrong').textContent = now.wrong.length ? 'This one needs a fix before you can approve it: ' + now.wrong.join(' ') : '';
+  }
+
+  function paintTexts() {
+    var out = [];
+    now.days.forEach(function (d, i) {
+      out.push(el('p', 'when', DAYS[i] + ' 10:00 AM'));
+      var b = button('bubble', '', function () { leave(function () { part = i + 1; paintTexts(); paintTabs(); paintRead(); }); });
+      b.setAttribute('aria-pressed', String(part === i + 1));
+      if (d) b.append(document.createTextNode(d.start + d.middle + (d.end ? ' ' : '')), el('span', 'links', d.end.trim()));
+      else b.append('This day is missing from the Sheet.');
+      out.push(b);
+    });
+    var box = $('texts'), at = box.scrollTop;
+    box.replaceChildren.apply(box, out);
+    box.scrollTop = at;
+  }
+
+  function paintTabs() {
+    $('tabs').replaceChildren.apply($('tabs'), ['The bill'].concat(DAYS).map(function (name, i) {
+      var b = button('', name, function () {
+        leave(function () {
+          part = i; paintTexts(); paintTabs(); paintRead();
+          if (i) $('texts').querySelectorAll('.bubble')[i - 1].scrollIntoView({ block: 'nearest' });
+          $('tabs').children[i].focus();
+        });
+      });
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(part === i));
+      return b;
+    }));
+  }
+
+  // The same rules the app uses: a blank line starts a paragraph and "- " starts a list item.
+  function writeBody(text) {
+    var out = [];
+    text.split(/\n\s*\n/).forEach(function (block) {
+      var list = null, words = [];
+      function flush() { if (words.length) out.push(el('p', '', words.join(' '))); words = []; }
+      block.split('\n').map(function (l) { return l.trim(); }).filter(Boolean).forEach(function (l) {
+        if (l.indexOf('- ') === 0) {
+          flush();
+          if (!list) { list = el('ul'); out.push(list); }
+          list.append(el('li', '', l.slice(2)));
+        } else { list = null; words.push(l); }
+      });
+      flush();
+    });
+    return out;
+  }
+
+  function paintRead() {
+    var d = part ? now.days[part - 1] : null, out = [];
+    if (editing) return paintEdit(d);
+    if (!part || d) out.push(button('small top', 'Fix the wording', function () { editing = true; paintRead(); paintFoot(); say(''); }));
+    if (!part) {
+      [['What it does', now.summary], ['Who it affects', now.affects], ['Who filed it', now.author], ['Where it stands', now.status],
+        ['Bills with the same idea', now.matches.join(', ')]].forEach(function (x) { if (x[1]) out.push(el('h3', '', x[0]), el('p', '', x[1])); });
+    } else if (d) {
+      out.push(el('h3', '', PARTS[part - 1] + ': the longer lesson in the app'), el('p', 'headline', d.headline));
+      out = out.concat(writeBody(d.lesson));
+      if (d.words) {
+        var q = el('div', 'quote'), p = el('div', 'plain');
+        q.append(el('h3', '', "The bill's own words"), el('p', '', d.words), el('div', 'hint', d.where));
+        p.append('In plain words: ' + d.plain);
+        out.push(q, p);
+      }
+      var s = el('p', 'hint', 'Where this comes from: '), a = el('a', '', d.source);
+      if (/^https:\/\/([\w-]+\.)*texas\.gov\//.test(d.source)) a.href = d.source;
+      s.append(a);
+      s.style.marginTop = '16px';
+      out.push(s);
+    } else out.push(el('p', '', 'This day is missing from the Sheet.'));
+    $('read').replaceChildren.apply($('read'), out);
+    $('read').scrollTop = 0;
+  }
+
+  function paintEdit(d) {
+    var boxes = {}, out = [];
+    function field(name, label, text, rows, limit, extra) {
+      var l = el('label', '', label), t = el('textarea'), h = el('p', 'hint');
+      t.id = 'f-' + name; l.htmlFor = t.id; t.rows = rows; t.value = text;
+      function count() {
+        var left = limit - t.value.trim().length - (extra || 0);
+        h.textContent = left >= 0 ? left + ' characters left' : -left + ' characters too long';
+        h.className = 'hint' + (left < 0 ? ' over' : '');
+      }
+      if (limit) { t.addEventListener('input', count); count(); }
+      boxes[name] = t;
+      out.push(l, t);
+      if (limit) out.push(h);
+    }
+    if (!part) {
+      field('title', 'Title', now.title, 2, 120);
+      field('summary', 'What it does', now.summary, 4);
+      field('affects', 'Who it affects', now.affects, 3);
+    } else {
+      field('middle', 'The text message', d.middle, 7, data.textLimit, d.start.length + d.end.length);
+      boxes.middle.addEventListener('input', function () { $('texts').querySelectorAll('.bubble')[part - 1].firstChild.data = d.start + boxes.middle.value.trim() + (d.end ? ' ' : ''); });
+      if (d.end) out.push(el('p', 'hint', 'The phone shows your change as you type. The opening and the two links are added for you.'));
+      field('headline', 'Lesson headline', d.headline, 2, data.limits.headline);
+      field('lesson', 'The longer lesson', d.lesson, 12, data.limits.lesson);
+      out.push(el('p', 'hint', 'Leave a blank line between paragraphs. Start a line with a dash and a space to make a list.'));
+      if (d.words) { out.push(el('h3', '', "The bill's own words (these stay as they are)"), el('p', '', d.words)); field('plain', 'In plain words', d.plain, 3, data.limits.plain); }
+    }
+    if (now.approved) out.push(el('p', 'hint', 'This bill is approved, so what you save goes live.'));
+    var row = el('div', 'row');
+    var save = button('big', 'Save', function () {
+      if (busy) return;
+      var fields = {};
+      Object.keys(boxes).forEach(function (k) { fields[k] = boxes[k].value; });
+      say('Saving.');
+      call('reviewSave', [now.key, part ? d.kind : 'bill', JSON.stringify(fields), now.stamp], function (r) {
+        if (r.problem) { say(r.problem, true); if (r.card) { swap(r.card); editing = false; paint(); } return; }
+        swap(r.card); editing = false; paint(); say('Saved.');
+      });
+    });
+    row.append(save, button('small', 'Cancel', function () { editing = false; paintTexts(); paintRead(); paintFoot(); say(''); }));
+    out.push(row);
+    $('read').replaceChildren.apply($('read'), out);
+    $('read').scrollTop = 0;
+    $('read').querySelector('textarea').focus();
+  }
+
+  function swap(card) {
+    data.bills = data.bills.map(function (b) { return b.key === card.key ? card : b; });
+    if (now.key === card.key) now = card;
+  }
+
+  function paintFoot() {
+    if (!now) return;
+    $('approve').hidden = now.approved;
+    $('undo').hidden = !now.approved;
+    $('skip').textContent = now.approved ? 'Next one to review' : 'Skip for now';
+    $('approve').disabled = busy || editing || now.wrong.length > 0;
+    $('undo').disabled = $('skip').disabled = busy || editing;
+    $('back').disabled = busy || editing || !trail.length;
+    var save = $('read').querySelector('.row .big');
+    if (save) save.disabled = busy;
+  }
+
+  // ---------- buttons ----------
+
+  $('approve').addEventListener('click', function () {
+    var was = now;
+    say('Approving ' + was.id + '.');
+    call('reviewApprove', [was.key, was.stamp], function (r) {
+      if (r.card) swap(r.card);
+      if (r.problem) { paint(); say(r.problem, true); return; }
+      onward();
+      if (now.key !== was.key) say(was.id + ' is approved.');
+    });
+  });
+  $('undo').addEventListener('click', function () {
+    call('reviewTakeBack', [now.key, now.stamp], function (r) {
+      if (r.card) swap(r.card);
+      paint();
+      say(r.problem || now.id + ' needs your review again.', !!r.problem);
+    });
+  });
+  $('skip').addEventListener('click', function () { skipped[now.key] = true; say(''); onward(); });
+  $('back').addEventListener('click', function () {
+    var key = trail.pop(), b = data.bills.filter(function (x) { return x.key === key; })[0];
+    if (b) { say(''); open(b, true); }
+  });
+
+  function load() {
+    google.script.run.withSuccessHandler(function (text) {
+      data = JSON.parse(text);
+      if (!data.bills.length) { $('wait').textContent = 'There are no bills yet. Close this, then choose AI Policy and Add bills to review.'; return; }
+      $('wait').hidden = true; $('side').hidden = false; $('main').hidden = false;
+      open(nextBill() || data.bills[0]);
+    }).withFailureHandler(function (e) {
+      $('wait').textContent = "The bills didn't load. Close this window and open it again. " + (e && e.message ? '(' + e.message + ')' : '');
+    }).reviewLoad();
+  }
+  load();
+})();
+</script>
+</body>
+</html>
