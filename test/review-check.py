@@ -63,9 +63,15 @@ try:
         asked = []; page.once('dialog', lambda d: (asked.append(d.message), d.dismiss())); page.click('#approve'); assert "hasn't answered" in asked[0] and bill(first)['approval'] == 'needs review'
         # Once answered, the reply shows under the suggestion and the bill is back in the queue.
         urllib.request.urlopen(URL + 'answer'); answered = b.new_page(viewport={'width': 1180, 'height': 700}); answered.goto(URL); answered.wait_for_selector('#main:not([hidden])')
-        assert answered.inner_text('#no') == first and 'Claude: Done.' in answered.inner_text('#mine') and answered.inner_text('#state') == 'Needs your review' and answered.is_visible('#newer')
+        assert answered.inner_text('#no') == first and 'Claude: Done.' in answered.inner_text('#mine') and answered.inner_text('#state') == 'Changed after your suggestion' and '1 bill ready for you' in answered.inner_text('.cat >> nth=1') and answered.is_visible('#newer')
         answered.click('.bubble >> nth=1'); answered.locator('#mine').scroll_into_view_if_needed(); answered.screenshot(path=str(ROOT / 'test/shots/review-7.png')); answered.close()
         page.goto(URL); page.wait_for_selector('#main:not([hidden])')
+        # A bill far down the list goes first once it has been changed after a suggestion, and then the line picks up where it was.
+        late = b.new_page(viewport={'width': 1180, 'height': 700}); late.goto(URL); late.wait_for_selector('#main:not([hidden])'); late.click('.cat:has-text("Insurance")'); late.click('text="Suggest a change"'); late.fill('#f-suggest', 'Plainer, please.'); late.click('#box .big'); late.wait_for_selector('.mine')
+        urllib.request.urlopen(URL + 'answer'); late.goto(URL); late.wait_for_selector('#main:not([hidden])'); order = [late.inner_text('#no')]
+        for _ in range(2): late.click('#skip'); order.append(late.inner_text('#no'))
+        assert set(order[:2]) == {first, 'SB 485'} and order[2] not in order[:2], order
+        late.close(); page.goto(URL); page.wait_for_selector('#main:not([hidden])')
         # Approve and next, then take it back.
         page.click('#approve'); said(first + ' is approved'); second = page.inner_text('#no')
         assert second != first and bill(first)['approval'] == 'approved' and all(t['approval'] == 'approved' for t in state()['BillTexts'] if t['bill_id'] == first) and '1 of 69 approved' in page.inner_text('#all')

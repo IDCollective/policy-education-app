@@ -41,6 +41,7 @@ a { color: var(--deep); }
 .change + .change { margin-top: 26px; }
 .change b { display: block; font-size: 14px; }
 .change .why { margin-top: 8px; }
+#mine + .change { margin-top: 28px; }
 #tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 #box { margin-bottom: 20px; padding: 14px 16px; background: var(--note); }
 #box blockquote, .mine blockquote { margin: 6px 0 0; padding-left: 10px; border-left: 4px solid var(--orange); font-size: 15px; white-space: pre-line; }
@@ -156,15 +157,18 @@ button:disabled { opacity: .5; cursor: default; }
   // ---------- which bill ----------
 
   function open_(b) { return b.suggestions.some(function (s) { return !s.answered; }); }
+  // Changed because of what she wrote, and waiting for her to look again.
+  function back_(b) { return b.suggestions.length > 0 && !open_(b) && !b.approved && !b.hold; }
   function inTopic(b) { return !only || (only === '~' ? b.suggestions.length > 0 : b.topics.indexOf(only) !== -1); }
   function tally(id) {
     var all = data.bills.filter(function (b) { return b.topics.indexOf(id) !== -1; });
     return { all: all.length, done: all.filter(function (b) { return b.approved; }).length, goal: Math.min(data.perTopic, all.length) };
   }
+  // Bills changed after her suggestions come first. Then the line picks up where it was.
   // Fill the emptiest need first: a bill in a category that is still short of 3, by priority. Then everything else.
   function nextBill() {
     var left = data.bills.filter(function (b) { return !b.approved && !b.hold && !skipped[b.key] && !open_(b) && inTopic(b); });
-    return left.filter(function (b) { return b.topics.some(function (t) { var n = tally(t); return n.done < n.goal; }); })[0] || left[0] || null;
+    return left.filter(back_)[0] || left.filter(function (b) { return b.topics.some(function (t) { var n = tally(t); return n.done < n.goal; }); })[0] || left[0] || null;
   }
   function leave(go) {
     var typed = editing === 'suggest' ? $('f-suggest').value.trim() : editing;
@@ -194,13 +198,13 @@ button:disabled { opacity: .5; cursor: default; }
     var done = data.bills.filter(function (b) { return b.approved; }).length;
     var short = data.topics.filter(function (t) { var n = tally(t.id); return n.done < n.goal; }).length;
     $('all').textContent = done + ' of ' + data.bills.length + ' approved. ' + (short ? short + (short === 1 ? ' category still needs' : ' categories still need') + ' more.' : 'Every category has enough to open.');
-    var waiting = data.bills.filter(open_).length, any = data.bills.some(function (b) { return b.suggestions.length; });
+    var waiting = data.bills.filter(open_).length, ready = data.bills.filter(back_).length, any = data.bills.some(function (b) { return b.suggestions.length; });
     var first = [{ id: '', label: 'All categories' }].concat(any ? [{ id: '~', label: 'Your suggestions' }] : []);
     $('cats').replaceChildren.apply($('cats'), first.concat(data.topics).map(function (t) {
       var b = button('cat', '', function () { leave(function () { only = t.id; skipped = {}; var n = nextBill() || data.bills.filter(inTopic)[0]; if (n) open(n); else paint(); say(''); }); });
       b.setAttribute('aria-pressed', String(only === t.id));
       b.append(el('b', '', t.label));
-      if (t.id === '~') b.append(el('span', 'dots', waiting ? waiting + (waiting === 1 ? ' bill is' : ' bills are') + ' waiting on Claude' : 'All answered'));
+      if (t.id === '~') b.append(el('span', 'dots', waiting ? waiting + (waiting === 1 ? ' bill is' : ' bills are') + ' waiting on Claude' : ready ? ready + (ready === 1 ? ' bill' : ' bills') + ' ready for you' : 'All answered'));
       else if (t.id) {
         var n = tally(t.id), dots = el('span', 'dots');
         for (var i = 0; i < n.goal; i++) dots.append(el('span', 'dot' + (i < n.done ? ' on' : '')));
@@ -213,7 +217,7 @@ button:disabled { opacity: .5; cursor: default; }
 
   function paintHead() {
     $('no').textContent = now.id;
-    $('state').textContent = now.approved ? 'Approved' : now.hold ? 'On hold' : open_(now) ? 'Waiting on your suggestion' : 'Needs your review';
+    $('state').textContent = now.approved ? 'Approved' : now.hold ? 'On hold' : open_(now) ? 'Waiting on your suggestion' : back_(now) ? 'Changed after your suggestion' : 'Needs your review';
     $('state').className = 'state' + (now.approved ? ' ok' : '');
     $('topics').textContent = now.topics.map(function (id) { var t = data.topics.filter(function (x) { return x.id === id; })[0]; return t ? t.label : id; }).join(', ');
     $('url').href = /^https:\/\/capitol\.texas\.gov\//.test(now.url) ? now.url : 'https://capitol.texas.gov/';
@@ -311,7 +315,9 @@ button:disabled { opacity: .5; cursor: default; }
       tools.append(ask);
       if (fixable) tools.append(button('small', 'Fix the wording', function () { editing = true; paintRead(); paintFoot(); say(''); }));
     }
-    $('read').replaceChildren.apply($('read'), (editing === 'suggest' ? [suggestBox()] : [tools]).concat(out, now.suggestions.length ? [mySuggestions()] : []));
+    $('read').replaceChildren.apply($('read'), (editing === 'suggest' ? [suggestBox()] : [tools]).concat(
+      // On What changed, her own words and the answer come before the list of changes.
+      now.suggestions.length && part === 6 ? [mySuggestions()] : [], out, now.suggestions.length && part !== 6 ? [mySuggestions()] : []));
     $('read').scrollTop = 0;
   }
 
