@@ -2,7 +2,7 @@
 
 A free AI policy education app. It helps people learn the AI bills in front of Texas lawmakers, in plain words. From Intentional Data Collective.
 
-People can read the bills without signing up. If they sign up, they get one short text each weekday that opens a lesson in the app, and a heads up when a bill in their topics gets a public hearing. Visits to the Capitol are an optional extra that opens in March 2027, once the bill list is final. The finished visit sign-up is saved in this repo under the tag `visits-version`.
+People can read the bills without signing up. If they sign up, they pick up to 3 topics and up to 3 bills in each (or let us pick). They get one short text each weekday that opens a lesson in the app, and a heads up when a bill they follow gets a public hearing. Visits to the Capitol are an optional extra that opens in March 2027, once the bill list is final. The finished visit sign-up is saved in this repo under the tag `visits-version`.
 
 - `site/` is the app people see, served by GitHub Pages at aipolicy.intentionaldatacollective.org. People use it from the link, or put it on their phone from there. No app store is involved.
 - `backend/dist/Code.gs` is the code that lives inside the Google Sheet. It saves sign-ups and sends the texts.

@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SITE, SHOTS = ROOT / 'site', ROOT / 'test/shots'
 ENDPOINT = 'https://script.google.com/macros/s/test/exec'
-STEPS = ['start', 'support', 'topics', 'how', 'texts', 'you', 'in', 'bills', 'bill']
+STEPS = ['start', 'support', 'topics', 'pick', 'how', 'texts', 'you', 'in', 'bills', 'bill']
 FAILS = []
 CHECKS = [0]
 
@@ -150,11 +150,17 @@ def walk(page, hook=lambda name: None, name='Maria', email='maria@example.org', 
     step(page, 'topics')
     for t in topics: page.click(f'.topic[data-id="{t}"]')
     hook('topics'); page.click('#next-topics')
+    pick(page, hook)
     step(page, 'how'); hook('how'); page.click('#step-how .cut')
     step(page, 'texts'); hook('texts'); page.click('#step-texts .cut')
     step(page, 'you')
     fill(page, name, email)
     hook('you')
+
+def pick(page, hook=lambda name: None):
+    step(page, 'pick'); page.wait_for_function("document.querySelector('#picks .pick') || document.getElementById('pick-status').textContent.includes(\"couldn't load\")")
+    for b in page.locator('#picks button:text-is("Pick for me")').all(): b.click()
+    hook('pick'); page.click('#next-pick')
 
 def fill(page, name='Maria', email='maria@example.org'):
     page.fill('#first', name); page.fill('#last', 'g'); page.fill('#phone', '(512) 555-0142'); page.fill('#email', email)
@@ -203,9 +209,10 @@ with sync_playwright() as p:
     for t in ('jobs', 'labels', 'insurance', 'education'): page.click(f'.topic[data-id="{t}"]')
     check(page.inner_text('#topic-line') == "That's 3. Tap one off to swap it.", 'fourth topic line')
     check(page.locator('.topic[aria-pressed="true"]').count() == 3, 'max 3')
-    page.click('#next-topics'); step(page, 'how')
+    page.click('#next-topics'); step(page, 'pick')
     check(page.evaluate('document.activeElement.tagName') == 'H1', 'focus moves to heading')
-    page.go_back(); step(page, 'topics'); page.go_forward(); step(page, 'how')
+    pick(page); step(page, 'how')
+    page.go_back(); step(page, 'pick'); page.go_forward(); step(page, 'how')
     page.click('#step-how .cut'); step(page, 'texts')
     check(page.locator('#choices input:checked').count() == 4, 'every kind of text starts on')
     for k in ('lessons', 'hearings', 'assemblies', 'capitol'): page.uncheck(f'#choices input[data-id={k}]')
@@ -223,7 +230,7 @@ with sync_playwright() as p:
     check(page.input_value('#first') == '' and page.input_value('#phone') == '' and page.input_value('#email') == '', 'contact cleared on reload')
     page.goto(BASE + '?from=flyer_1!-<b>#topics'); step(page, 'topics')
     check(page.locator('.topic[aria-pressed="true"]').count() == 3, 'topics kept after reload')
-    page.click('#next-topics'); page.click('#step-how .cut'); page.click('#step-texts .cut'); step(page, 'you'); fill(page); send(page)
+    page.click('#next-topics'); pick(page); page.click('#step-how .cut'); page.click('#step-texts .cut'); step(page, 'you'); fill(page); send(page)
     body = fake.posts[-1]
     check(body['phone'] == '+15125550142' and body['lastInitial'] == 'G' and body['source'] == 'flyer1-b', f'payload {body}')
     check(body['consent'] is True and body['consentVersion'] == '2026-12-31' and 'visitIds' not in body and body['topics'] == ['jobs', 'labels', 'insurance'] and body['website'] == '' and '?' not in body['pageUrl'], 'payload rest')
@@ -246,7 +253,7 @@ with sync_playwright() as p:
     phone_msg = "That number doesn't look right. Use a 10-digit US mobile number."
     again = "That didn't go through. Your answers are still here, so please try again."
     codes = {'bad_request': ('form', again), 'first_name': ('first_name', 'first name'), 'last_initial': ('last_initial', 'last initial'),
-             'phone': ('phone', phone_msg), 'email': ('email', 'email'), 'topics': ('topics', 'topics'), 'dates': ('form', again), 'consent': ('consent', 'check the box'), 'busy': ('form', again), 'server': ('form', again), 'weird': ('form', again)}
+             'phone': ('phone', phone_msg), 'email': ('email', 'email'), 'topics': ('topics', 'topics'), 'bills': ('bills', 'check your picks'), 'dates': ('form', again), 'consent': ('consent', 'check the box'), 'busy': ('form', again), 'server': ('form', again), 'weird': ('form', again)}
     for code, (box, text) in codes.items():
         fake = Fake(answer={'ok': False, 'error': code})
         page = open_page(browser, fake); walk(page); page.click('#send')
@@ -369,9 +376,46 @@ with sync_playwright() as p:
     page = open_page(browser, Fake()); walk(page, topics=('pricing', 'jobs', 'checking-ai')); send(page); page.click('#step-in [data-go=bills]'); step(page, 'bills')
     heads = page.locator('.bill-group h2').all_inner_texts()
     check(heads == ['Pricing and rent', 'Jobs', 'Checking AI', 'Data centers'], f'order {heads}')
-    check('Nothing here yet' in page.locator('.bill-group').nth(1).inner_text() and page.inner_text('#bills-signup') == 'Change my topics or texts', 'own topics')
+    check('Nothing here yet' in page.locator('.bill-group').nth(1).inner_text() and page.inner_text('#bills-signup') == 'Change my topics, bills or texts', 'own topics')
     page.reload(); step(page, 'bills'); check(page.locator('.bill-group.mine').count() == 3, 'topics remembered')
     done(page, 'mine')
+
+    # Picking bills: up to 3 in a topic, or ours.
+    def many():
+        rows = []
+        for n in range(12):
+            b = json.loads(json.dumps(bills()[0]).replace('9001', str(8001 + n))); b['priority'] = n; rows.append(b)
+        rows[11]['topics'] = ['education', 'data-centers']
+        return rows + [dict(bills()[3], id='HB 7001')]
+    fake = Fake(list=many(), textsLive=True)
+    page = open_page(browser, fake, reduced_motion='reduce'); page.goto(BASE + '#pick'); step(page, 'topics')
+    for t in ('data-centers', 'education', 'pricing'): page.click(f'.topic[data-id="{t}"]')
+    page.click('#next-topics'); step(page, 'pick'); page.wait_for_selector('#picks .pick')
+    box = lambda n: f'#picks input[data-id="HB {n}"]'
+    check(page.locator('#picks input').count() == 13 and page.locator('[data-topic=education] input').count() == 1, 'a bill in two topics shows once')
+    check(page.is_checked(box(8012)) and page.is_checked(box(7001)) and page.is_disabled('#next-pick') and page.inner_text('#next-pick') == 'Pick at least one in each', 'short lists start on, long ones wait for a pick')
+    check(page.locator('[data-topic=data-centers] label:visible').count() == 6, 'a long list opens in two parts'); layout(page, 'pick short')
+    page.click('text="Show all 11 bills"'); check(page.locator('[data-topic=data-centers] label:visible').count() == 11, 'all of them show')
+    for n in (8011, 8005, 8002): page.check(box(n))
+    page.click(box(8004))
+    check(not page.is_checked(box(8004)) and page.inner_text('[data-line=data-centers]') == "That's 3. Tap one off to swap it." and '3 of 3 picked' in page.inner_text('[data-topic=data-centers] .pick-count'), 'never a fourth')
+    layout(page, 'pick all'); page.screenshot(path=str(SHOTS / 'pick-many.png'), full_page=True)
+    page.uncheck(box(7001)); check(page.is_disabled('#next-pick'), 'each topic needs one'); page.check(box(7001))
+    page.reload(); step(page, 'pick'); page.wait_for_selector('#picks .pick')
+    check(page.is_checked(box(8011)) and page.is_visible(box(8011)) and not page.is_checked(box(8001)), 'picks kept after reload, and stay in sight')
+    page.click('#next-pick'); page.click('#step-how .cut'); page.click('#step-texts .cut'); step(page, 'you'); fill(page); send(page)
+    check(fake.posts[-1]['picks'] == {'data-centers': ['HB 8011', 'HB 8005', 'HB 8002'], 'pricing': ['HB 7001']}, f"picks sent {fake.posts[-1]['picks']}")
+    page.click('#step-in [data-go=bills]'); step(page, 'bills')
+    first = page.locator('.bill-group').first.locator('.bill-row').all_inner_texts()
+    check(all('You follow this' in t for t in first[:3]) and 'You follow this' not in first[3], 'followed bills come first')
+    page.click('#bills-signup'); step(page, 'topics'); page.click('.topic[data-id="data-centers"]'); page.click('#next-topics'); step(page, 'pick')
+    page.click('text="Pick for me"'); check([page.is_checked(box(n)) for n in (8001, 8002, 8003, 8004)] == [True, True, True, False], 'ours are the top 3')
+    page.click('#next-pick'); page.click('#step-how .cut'); page.click('#step-texts .cut'); step(page, 'you'); fill(page); send(page)
+    check(fake.posts[-1]['picks'] == {}, 'ours are left to the Sheet')
+    done(page, 'picks')
+    fake = Fake(get_fails=9)
+    page = open_page(browser, fake); walk(page); check("couldn't load" in page.inner_text('#pick-status'), 'no list, we pick'); send(page)
+    check(fake.posts[-1]['picks'] == {}, 'no list sends no picks'); done(page, 'picks without bills')
 
     # Require email, honest loading states, motion.
     fake = Fake(requireEmail=True)
@@ -410,7 +454,7 @@ with sync_playwright() as p:
     def press(selector, key='Enter'):
         tab_to(selector); page.keyboard.press(key)
     press('#step-start .cut'); step(page, 'support'); press('#step-support .cut'); step(page, 'topics')
-    press('.topic[data-id="pricing"]', 'Space'); press('#next-topics'); step(page, 'how'); press('#step-how .cut'); step(page, 'texts'); press('#step-texts .cut'); step(page, 'you')
+    press('.topic[data-id="pricing"]', 'Space'); press('#next-topics'); step(page, 'pick'); page.wait_for_selector('#picks .pick'); press('#next-pick'); step(page, 'how'); press('#step-how .cut'); step(page, 'texts'); press('#step-texts .cut'); step(page, 'you')
     for sel, text in (('#first', 'Kay'), ('#last', 'B'), ('#phone', '512-555-0142'), ('#email', '')):
         tab_to(sel); page.keyboard.type(text)
     press('#ok', 'Space'); press('#send'); step(page, 'in'); tab_to('#step-in [data-share]'); press('#step-in .cut'); step(page, 'bills'); press('.bill-row'); page.wait_for_selector('#step-bill:not([hidden])'); tab_to('#bill-url')

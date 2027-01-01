@@ -11,14 +11,18 @@ URL = 'http://localhost:' + PORT
 def state():
     return json.load(urllib.request.urlopen(URL + '/__state'))
 
-def sign_up(browser, first, last, phone, email, topics, query='', off=()):
+def sign_up(browser, first, last, phone, email, topics, query='', off=(), picks=(), drop=()):
     page = browser.new_page(viewport={'width': 390, 'height': 844})
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(URL + '/' + query)
     page.click('#step-start .cut'); page.click('#step-support .cut')
     for topic in topics: page.click(f'.topic[data-id={topic}]')
-    page.click('#next-topics'); page.click('#step-how .cut')
+    page.click('#next-topics'); page.wait_for_selector('#picks .pick')
+    for b in page.locator('#picks button:text-is("Pick for me")').all(): b.click()
+    for bill in picks: page.check(f'#picks input[data-id="{bill}"]')
+    for bill in drop: page.uncheck(f'#picks input[data-id="{bill}"]')
+    page.click('#next-pick'); page.click('#step-how .cut')
     for kind in off: page.uncheck(f'#choices input[data-id={kind}]')
     page.click('#step-texts .cut')
     page.fill('#first', first); page.fill('#last', last); page.fill('#phone', phone); page.fill('#email', email)
@@ -29,7 +33,7 @@ try:
     time.sleep(2)
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
-        page, errors = sign_up(browser, 'Zo\u00eb', 'r', '(512) 555-0199', 'zoe@example.org', ['data-centers', 'jobs'], '?from=linkedin')
+        page, errors = sign_up(browser, 'Zo\u00eb', 'r', '(512) 555-0199', 'zoe@example.org', ['data-centers', 'jobs'], '?from=linkedin', drop=['HB 9001', 'SB 9003'])
         page.wait_for_selector('#step-in:not([hidden])')
         assert "You're in, Zo\u00eb" in page.inner_text('#in-title')
         assert 'Texts start soon' in page.inner_text('#in-line') and not page.is_visible('#board')
@@ -37,6 +41,7 @@ try:
         person = s['tabs']['People'][0]
         assert person['phone_e164'] == '+15125550199' and person['last_initial'] == 'R' and person['source'] == 'linkedin', person
         assert person['topics'] == 'data-centers, jobs' and not person['speak_mode'] and not person['available_dates'], person
+        assert person['bills'] == 'data-centers: SB 9005; jobs: our picks', person
         assert not s['tabs']['Roster'] and not s['events'] and not s['texts']
         shown = page.evaluate('window.CAPITOL.CONSENT_TEXT')
         assert s['tabs']['Consent'][0]['consent_text'] == shown == ' '.join(shown.split()) and 'Up to 30 texts a month' in shown
@@ -67,6 +72,7 @@ try:
         page.wait_for_selector('#step-in:not([hidden])')
         assert 'Watch for a hello' in page.inner_text('#in-line') and page.is_visible('#board')
         texts = state()['texts']
+        assert state()['tabs']['People'][1]['bills'] == 'education: our picks'
         assert len(texts) == 1 and 'Education' in texts[0]['Body'] and 'STOP' in texts[0]['Body'] and len(texts[0]['Body']) < 320, texts
         assert len(state()['tabs']['People']) == 2
 

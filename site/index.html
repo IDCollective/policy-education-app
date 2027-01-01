@@ -85,7 +85,18 @@
 <fieldset class="topics" id="topics" aria-labelledby="h-topics"></fieldset>
 <div class="foot">
 <p class="topic-line" id="topic-line" aria-live="polite"></p>
-<button type="button" class="cut" id="next-topics" data-go="how" disabled>Pick at least one</button>
+<button type="button" class="cut" id="next-topics" data-go="pick" disabled>Pick at least one</button>
+</div>
+</section>
+
+<section class="step" id="step-pick" hidden>
+<div class="top"><h1 id="h-pick" tabindex="-1">Which bills do you want to follow?</h1><p>Pick up to 3 in each. We'll teach you these and tell you when they get a hearing.</p></div>
+<p class="err step-err" id="err-bills" role="alert"></p>
+<p class="status" id="pick-status" role="status"></p>
+<div id="picks"></div>
+<div class="foot">
+<p class="note">You can read all the other bills in the app, and change your picks any time.</p>
+<button type="button" class="cut" id="next-pick" data-go="how" disabled>Next</button>
 </div>
 </section>
 
@@ -100,7 +111,7 @@
 <li style="animation-delay:0.89s"><span class="when">Friday</span><span class="what">Where it stands, and how to speak up</span></li>
 <li style="animation-delay:1.05s"><span class="when">any day</span><span class="what">A heads up when there is a public hearing</span></li>
 </ol>
-<div class="foot"><p class="note">Then we start the next bill in your topics. Too many texts? You choose which ones you get next.</p>
+<div class="foot"><p class="note">Then we start the next bill you follow. Too many texts? You choose which ones you get next.</p>
 <button type="button" class="cut" data-go="texts">Next</button></div>
 </section>
 

@@ -67,21 +67,22 @@ test('five texts a bill in order, by priority, one each weekday, then nothing', 
   const { fakes, app } = start();
   join(fakes, app, {});
   runDays(fakes, app, '2027-01-04T06:00:00Z', 42);
-  const want = ['HB 9001', 'SB 9003', 'SB 9005', 'HB 9007'].flatMap((b) => core.TEXT_KINDS.map((k) => `${b} ${k}`));
+  const want = ['HB 9001', 'SB 9003', 'SB 9005'].flatMap((b) => core.TEXT_KINDS.map((k) => `${b} ${k}`));
   assert.deepEqual(what(fakes), want);
-  assert.equal(fakes.fetches.length, 20);
-  assert.equal(new Set(sent(fakes)).size, 20);
+  assert.equal(fakes.fetches.length, 15);
+  assert.equal(new Set(sent(fakes)).size, 15);
   for (const f of fakes.fetches) {
     const day = new Date(formatDate(new Date(f.at), 'America/Chicago', 'yyyy-MM-dd') + 'T12:00:00Z').getUTCDay();
     assert.ok([1, 2, 3, 4, 5].includes(day));
     assert.equal(formatDate(new Date(f.at), 'America/Chicago', 'HH'), '10');
   }
-  assert.deepEqual(tab(fakes, 'Sends').map((r) => r.status), Array(20).fill('sent'));
+  assert.deepEqual(tab(fakes, 'Sends').map((r) => r.status), Array(15).fill('sent'));
 });
 
 test('never more than 23 lessons in a month, one each weekday', () => {
-  const { fakes, app } = start({ bills: manyBills(12), now: '2027-03-01T00:00:00Z' });
-  join(fakes, app, {});
+  const bills = manyBills(12).map((b, i) => ({ ...b, topics: [i % 2 ? 'education' : 'data-centers'] }));
+  const { fakes, app } = start({ bills, now: '2027-03-01T00:00:00Z' });
+  join(fakes, app, { topics: ['data-centers', 'education'] });
   runDays(fakes, app, '2027-03-01T06:00:00Z', 31);
   assert.equal(fakes.fetches.length, 23);
 });

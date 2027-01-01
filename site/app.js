@@ -14,10 +14,13 @@
   document.querySelectorAll('[data-consent]').forEach((el) => { el.textContent = cfg.CONSENT_TEXT; });
   if (!document.getElementById('app')) return;
 
-  const STEPS = ['start', 'support', 'topics', 'how', 'texts', 'you', 'in', 'bills', 'bill', 'hearings', 'basics'];
+  const STEPS = ['start', 'support', 'topics', 'pick', 'how', 'texts', 'you', 'in', 'bills', 'bill', 'hearings', 'basics'];
   const STORE = 'capitol-answers';
   const TIMEOUT_MS = 20000;
   const MINE = 'capitol-my-topics';
+  const MY_BILLS = 'capitol-my-bills';
+  const PER_TOPIC = 3;
+  const SHOW_FIRST = 6;
   const SAVED_BILLS = 'capitol-bills';
   const SAVED_HEARINGS = 'capitol-hearings';
   const DONE = 'capitol-lessons-done';
@@ -54,6 +57,7 @@
     phone: "That number doesn't look right. Use a 10-digit US mobile number.",
     email: "That email doesn't look right. Please check it.",
     topics: 'Please pick 1 to 3 topics.',
+    bills: 'The list of bills changed. Please check your picks.',
     texts: 'Please keep at least one kind of text on.',
     consent: 'Please check the box so we can text you.',
     busy: TRY_AGAIN,
@@ -62,7 +66,7 @@
     network: TRY_AGAIN
   };
   const FIELD_INPUTS = { first_name: 'first', last_initial: 'last', phone: 'phone', email: 'email', consent: 'ok' };
-  const STEP_ERRORS = { topics: ['topics', 'topics'], texts: ['texts', 'texts'] };
+  const STEP_ERRORS = { topics: ['topics', 'topics'], bills: ['pick', 'bills'], texts: ['texts', 'texts'] };
 
   const $ = (id) => document.getElementById(id);
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -120,9 +124,20 @@
     return Array.isArray(list) ? all.filter((id) => list.includes(id)) : all;
   }
 
+  // By topic: the bill numbers someone picked, or 'ours' when they left it to us.
+  function knownPicks(saved) {
+    const picks = {};
+    if (!saved || typeof saved !== 'object') return picks;
+    (cfg.TOPICS || []).forEach(({ id }) => {
+      if (saved[id] === 'ours') picks[id] = 'ours';
+      else if (Array.isArray(saved[id])) picks[id] = saved[id].filter((b) => typeof b === 'string').slice(0, PER_TOPIC);
+    });
+    return picks;
+  }
+
   function loadAnswers() {
     const saved = read('sessionStorage', STORE) || {};
-    return { topics: knownTopics(saved.topics), texts: knownTexts(saved.texts) };
+    return { topics: knownTopics(saved.topics), picks: knownPicks(saved.picks), texts: knownTexts(saved.texts) };
   }
 
   function saveAnswers() {
@@ -131,6 +146,7 @@
 
   function clearAnswers() {
     answers.topics = [];
+    answers.picks = {};
     answers.texts = knownTexts();
     try { window.sessionStorage.removeItem(STORE); } catch (e) { /* ignore */ }
   }
@@ -157,7 +173,7 @@
   function firstMissing(step) {
     if (step === 'in') return result ? null : myTopics().length ? 'bills' : 'start';
     // The contact step opens on its own, so anyone can read what the checkbox says. Sending still asks for topics first.
-    if (step === 'texts' && !answers.topics.length) return 'topics';
+    if (['pick', 'how', 'texts'].includes(step) && !answers.topics.length) return 'topics';
     if (step === 'you' && !answers.texts.length) return 'texts';
     return null;
   }
@@ -179,6 +195,7 @@
     currentBill = billId;
     STEPS.forEach((name) => { $('step-' + name).hidden = name !== step; });
     window.scrollTo(0, 0);
+    if (step === 'pick') renderPicks();
     if (step === 'in') renderDone();
     if (step === 'bills') renderBills();
     if (step === 'bill') renderBill();
@@ -242,6 +259,129 @@
     const any = answers.topics.length > 0;
     $('next-topics').disabled = !any;
     $('next-topics').textContent = any ? 'Next' : 'Pick at least one';
+  }
+
+  // ---------- which bills ----------
+
+  // A bill can sit in two topics. It shows under the first one this person chose, the same way the texts work.
+  function pickGroups() {
+    return answers.topics.map((id) => {
+      const i = cfg.TOPICS.findIndex((t) => t.id === id);
+      return { id: id, label: cfg.TOPICS[i].label, icon: i, bills: billsState.list.filter((b) => b.topics.find((t) => answers.topics.includes(t)) === id) };
+    });
+  }
+
+  const ours = (group) => group.bills.slice(0, PER_TOPIC).map((b) => b.id);
+
+  // With 3 or fewer bills there is nothing to choose, so they start on.
+  function leftToUs(group) {
+    return answers.picks[group.id] === 'ours' || (!answers.picks[group.id] && group.bills.length <= PER_TOPIC);
+  }
+
+  function pickedIn(group) {
+    if (leftToUs(group)) return ours(group);
+    return (answers.picks[group.id] || []).filter((id) => group.bills.some((b) => b.id === id));
+  }
+
+  const picksReady = () => pickGroups().every((g) => !g.bills.length || pickedIn(g).length > 0);
+
+  function pickBill(group, id) {
+    const now = pickedIn(group);
+    let line = '';
+    $('err-bills').textContent = '';
+    if (now.includes(id)) answers.picks[group.id] = now.filter((x) => x !== id);
+    else if (now.length < PER_TOPIC) answers.picks[group.id] = now.concat(id);
+    else line = "That's 3. Tap one off to swap it.";
+    saveAnswers();
+    paintPicks();
+    $('picks').querySelector('[data-line="' + group.id + '"]').textContent = line;
+  }
+
+  function pickRow(group, bill) {
+    const label = el('label', 'choice');
+    const box = el('span', 'box');
+    const input = el('input');
+    input.type = 'checkbox';
+    input.dataset.id = bill.id;
+    input.addEventListener('change', () => pickBill(group, bill.id));
+    box.append(input, svg('svg', { 'aria-hidden': 'true', width: 52, height: 48, viewBox: '0 0 52 48' }, [stroke('M10 28 L21 39 L47 6', '#E87722', 7)]));
+    const words = el('span', 'choice-words');
+    words.append(el('strong', '', bill.title), el('span', 'bill-no', bill.id));
+    label.append(box, words);
+    return label;
+  }
+
+  function pickSection(group) {
+    const section = el('fieldset', 'pick');
+    section.dataset.topic = group.id;
+    const title = el('legend');
+    title.append(topicIcon(group.icon), el('span', '', group.label));
+    section.append(title);
+    if (!group.bills.length) {
+      section.append(el('p', 'none', "We're still working on these. We'll pick for you when they're ready."));
+      return section;
+    }
+    const count = el('p', 'pick-count');
+    count.setAttribute('role', 'status');
+    const top = el('div', 'pick-top');
+    top.append(count);
+    section.append(top);
+    if (group.bills.length > PER_TOPIC) {
+      const us = el('button', 'link', 'Pick for me');
+      us.type = 'button';
+      us.addEventListener('click', () => { answers.picks[group.id] = 'ours'; $('err-bills').textContent = ''; saveAnswers(); paintPicks(); });
+      top.append(us);
+    }
+    const rows = group.bills.map((bill) => pickRow(group, bill));
+    section.append(...rows);
+    // A long list opens in two parts. Anything already picked stays in sight.
+    const late = group.bills.length > SHOW_FIRST + 2 ? rows.slice(SHOW_FIRST).filter((r) => !pickedIn(group).includes(r.querySelector('input').dataset.id)) : [];
+    if (late.length) {
+      late.forEach((r) => { r.hidden = true; });
+      const more = el('button', 'link', 'Show all ' + group.bills.length + ' bills');
+      more.type = 'button';
+      more.addEventListener('click', () => {
+        late.forEach((r) => { r.hidden = false; });
+        late[0].querySelector('input').focus();
+        more.remove();
+      });
+      section.append(more);
+    }
+    const line = el('p', 'pick-line');
+    line.dataset.line = group.id;
+    line.setAttribute('aria-live', 'polite');
+    section.append(line);
+    return section;
+  }
+
+  function renderPicks() {
+    const none = !billsState.list.length;
+    $('pick-status').textContent = !none ? '' : billsState.status === 'loading' ? 'Loading the bills.'
+      : "We couldn't load the bills, so we'll pick for you. You can change them any time.";
+    $('picks').replaceChildren(...(none ? [] : pickGroups().map(pickSection)));
+    paintPicks();
+  }
+
+  function paintPicks() {
+    if (billsState.list.length) pickGroups().forEach((group) => {
+      const section = $('picks').querySelector('[data-topic="' + group.id + '"]');
+      if (!section || !group.bills.length) return;
+      const on = pickedIn(group);
+      section.querySelectorAll('input').forEach((input) => { input.checked = on.includes(input.dataset.id); if (input.checked) input.closest('label').hidden = false; });
+      section.querySelector('.pick-count').textContent = on.length + ' of ' + Math.min(PER_TOPIC, group.bills.length) + ' picked';
+      section.querySelector('.pick-line').textContent = '';
+    });
+    const wait = !billsState.list.length && billsState.status === 'loading';
+    const ready = !wait && picksReady();
+    $('next-pick').disabled = !ready;
+    $('next-pick').textContent = ready || wait ? 'Next' : answers.topics.length > 1 ? 'Pick at least one in each' : 'Pick at least one';
+  }
+
+  // Only the topics they chose for themselves. The Sheet picks the rest.
+  function picksToSend() {
+    const picks = {};
+    pickGroups().forEach((g) => { if (g.bills.length && !leftToUs(g)) picks[g.id] = pickedIn(g); });
+    return picks;
   }
 
   // ---------- which texts ----------
@@ -327,6 +467,7 @@
   }
 
   function paintBills() {
+    if (currentStep === 'pick') renderPicks();
     if (currentStep === 'bills') renderBills();
     if (currentStep === 'bill') renderBill();
     if (currentStep === 'hearings') renderHearings();
@@ -345,10 +486,18 @@
     const order = cfg.TOPICS.map((t, i) => ({ id: t.id, label: t.label, icon: i, mine: mine.includes(t.id), bills: [] }))
       .sort((a, b) => b.mine - a.mine || a.icon - b.icon);
     billsState.list.forEach((bill) => {
-      const group = order.find((g) => bill.topics.includes(g.id));
+      const home = bill.topics.find((t) => mine.includes(t));
+      const group = order.find((g) => (home ? g.id === home : bill.topics.includes(g.id)));
       if (group) group.bills.push(bill);
     });
+    const following = myBills();
+    order.forEach((g) => g.bills.sort((a, b) => following.includes(b.id) - following.includes(a.id)));
     return order.filter((g) => g.bills.length || g.mine);
+  }
+
+  function myBills() {
+    const list = read('localStorage', MY_BILLS);
+    return Array.isArray(list) ? list : [];
   }
 
   function billRow(bill) {
@@ -357,7 +506,7 @@
     link.append(el('span', 'bill-name', bill.title), el('span', 'bill-no', bill.id));
     const total = lessonsOf(bill).length;
     const done = doneDays(bill).length;
-    const facts = [];
+    const facts = myBills().includes(bill.id) ? ['You follow this'] : [];
     if (hearingsFor(bill).length) facts.push('Hearing ' + longDate(hearingsFor(bill)[0].date));
     if (total) facts.push(done >= total ? 'Finished' : done ? done + ' of ' + total + ' lessons done' : total + ' lessons');
     if (facts.length) link.append(el('span', 'bill-facts', facts.join('. ')));
@@ -371,7 +520,7 @@
     $('bills-intro').textContent = mine.length ? 'Yours come first' : 'Tap one to learn it, a day at a time or all at once';
     $('bills-status').textContent = billsMessage();
     $('bills-retry').hidden = !(cfg.ENDPOINT && billsState.status === 'failed' && !billsState.list.length);
-    $('bills-signup').textContent = mine.length ? 'Change my topics or texts' : 'Get these by text';
+    $('bills-signup').textContent = mine.length ? 'Change my topics, bills or texts' : 'Get these by text';
     $('bill-list').replaceChildren(...(billsState.list.length ? billGroups() : []).map((group) => {
       const section = el('section', 'bill-group' + (group.mine ? ' mine' : ''));
       const title = el('h2');
@@ -646,7 +795,7 @@
   function renderHearings() {
     const list = upcoming();
     $('hearing-list').replaceChildren(...(list.length ? list.map((h) => hearingCard(h))
-      : [el('p', '', "No hearings on our bills yet. We'll text you when we find one in your topics.")]));
+      : [el('p', '', "No hearings on our bills yet. If you get hearing alerts, we'll text you when we find one on a bill you follow.")]));
   }
 
   // ---------- contact details ----------
@@ -703,7 +852,7 @@
 
   function clearErrors() {
     Object.keys(FIELD_INPUTS).forEach((code) => setFieldError(code, ''));
-    ['form', 'topics', 'texts'].forEach((name) => { $('err-' + name).textContent = ''; });
+    ['form', 'topics', 'bills', 'texts'].forEach((name) => { $('err-' + name).textContent = ''; });
   }
 
   // ---------- sending ----------
@@ -728,6 +877,7 @@
       phone: normalPhone(value('phone')),
       email: value('email'),
       topics: answers.topics.slice(),
+      picks: picksToSend(),
       texts: answers.texts.slice(),
       consent: $('ok').checked,
       consentVersion: cfg.CONSENT_VERSION,
@@ -754,6 +904,7 @@
       $('err-form').textContent = ERRORS[known];
       if (currentStep === 'you') $('send').focus();
     }
+    if (known === 'bills') loadBills();
   }
 
   async function submit(event) {
@@ -761,6 +912,7 @@
     if (sending || !isReady()) return;
     clearErrors();
     if (!answers.topics.length) { showFailure('topics'); return; }
+    if (!picksReady()) { go('pick'); return; }
     const bad = checkFields();
     if (bad.length) {
       bad.forEach((code) => setFieldError(code, ERRORS[code]));
@@ -795,6 +947,7 @@
     };
     attempt = null;
     keep('localStorage', MINE, payload.topics);
+    keep('localStorage', MY_BILLS, pickGroups().reduce((list, g) => list.concat(pickedIn(g)), []));
     clearAnswers();
     $('form').reset();
     $('topic-line').textContent = '';

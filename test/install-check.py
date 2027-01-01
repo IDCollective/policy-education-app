@@ -20,10 +20,15 @@ def phone(browser, agent, standalone=False, **kw):
 
 def at(page, step): page.wait_for_selector(f'#step-{step}:not([hidden])')
 
+def pick(page):
+    page.wait_for_selector('#picks .pick')
+    for b in page.locator('#picks button:text-is("Pick for me")').all(): b.click()
+    page.click('#next-pick')
+
 def sign_up(page, topics, number):
     if page.is_visible('#step-start'): page.click('#step-start .cut'); page.click('#step-support .cut')
     for topic in topics: page.click(f'.topic[data-id={topic}]')
-    page.click('#next-topics'); page.click('#step-how .cut'); page.click('#step-texts .cut')
+    page.click('#next-topics'); pick(page); page.click('#step-how .cut'); page.click('#step-texts .cut')
     page.fill('#first', 'Zelda'); page.fill('#last', 'Q'); page.fill('#phone', number); page.fill('#email', 'zelda@example.org'); page.check('#ok')
     page.click('#send'); at(page, 'in')
 
@@ -66,7 +71,7 @@ try:
         assert 'education' in kept and not re.search('Zelda|5550142|zelda@', kept), kept
         shot(page, 'page-in-android')
         page.reload(); at(page, 'bills'); page.wait_for_selector('.bill-row')
-        assert page.url.endswith('#bills') and mine(page) == ['Data centers', 'Education']
+        assert page.url.endswith('#bills') and mine(page) == ['Data centers', 'Education'] and page.locator('.bill-facts', has_text='You follow this').count() > 2
         shot(page, 'page-bills-android'); fits(page, 'bills')
         page.click('.bill-row'); at(page, 'bill'); title = page.inner_text('#bill-title'); fits(page, 'bill')
 
@@ -77,9 +82,9 @@ try:
         assert page.evaluate("document.fonts.load('700 20px Caveat').then((f) => f.length)") == 1
         ctx.set_offline(False); page.goto(URL + '#bills'); page.reload(); at(page, 'bills')
         # Changes to a page show up on the next open, not a stale copy.
-        page.evaluate("caches.open('bills-8').then((c) => c.put(location.origin + '/config.js', new Response('window.STALE = 1', { headers: { 'Content-Type': 'text/javascript' } })))")
+        page.evaluate("caches.open('bills-9').then((c) => c.put(location.origin + '/config.js', new Response('window.STALE = 1', { headers: { 'Content-Type': 'text/javascript' } })))")
         page.reload(); at(page, 'bills'); assert not page.evaluate('window.STALE')
-        assert not page.evaluate("caches.open('bills-8').then((c) => c.keys()).then((k) => k.some((r) => r.url.includes('exec')))")
+        assert not page.evaluate("caches.open('bills-9').then((c) => c.keys()).then((k) => k.some((r) => r.url.includes('exec')))")
         ctx.close()
 
         # iPhone: no manifest, steps shown, and the address carries the topics into the separate app storage.

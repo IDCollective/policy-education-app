@@ -192,6 +192,15 @@ function saveSignup_(ss, settings, input, isTest) {
     if (!allOpen) return fail('dates', 'visitIds');
   }
 
+  // The list can change while someone is signing up, so each pick is checked against the Sheet.
+  if (Object.keys(input.picks).length) {
+    var billRows = readBills_(ss).byKey;
+    var allThere = Object.keys(input.picks).every(function (t) {
+      return input.picks[t].every(function (id) { var b = billRows[billKey(id)]; return b && b.topics.indexOf(t) !== -1; });
+    });
+    if (!allThere) return fail('bills', 'picks');
+  }
+
   var people = readTable_(ss, 'People', ['person_id', 'phone_e164', 'status']);
   var roster = visitsOpen ? readTable_(ss, 'Roster', ['visit_id', 'person_id', 'state']) : null;
   var consent = readTable_(ss, 'Consent', ['person_id', 'consent_text_version', 'consent_text']);
@@ -227,12 +236,15 @@ function saveSignup_(ss, settings, input, isTest) {
   var email = input.email || (person ? String(people.get(person, 'email')).trim() : '');
   // Before visits open, signing up again is how someone changes their topics, so the new picks replace the old.
   var topics = visitsOpen ? mergeTopics(person ? splitList(people.get(person, 'topics')) : [], input.topics) : input.topics;
+  var oldPicks = person ? readPicks(people.get(person, 'bills')) : {}, picks = {};
+  topics.forEach(function (t) { picks[t] = input.topics.indexOf(t) !== -1 ? input.picks[t] : oldPicks[t]; });
   var fields = {
     first_name: input.firstName,
     last_initial: input.lastInitial,
     email: email,
     topics: topics.join(', '),
     texts: input.texts.join(', '),
+    bills: picksText(topics, picks),
     last_active_at: now
   };
   // Before visits open, what a returning person saved earlier is left as it is.
@@ -911,6 +923,8 @@ function planSends_(ss, date, onlyPhone) {
     });
     var first = rows[0].row;
     var topics = splitList(people.get(first, 'topics')).map(function (t) { return t.toLowerCase(); });
+    var following = followedBills(topics, readPicks(people.get(first, 'bills')), bills, had);
+    function follows(b) { return following.some(function (f) { return f.key === b.key || (b.matchOf && f.key === billKey(b.matchOf)); }); }
     var wants = textChoices(people.get(first, 'texts'));
     function on(choice) { return wants.indexOf(choice) !== -1; }
     var alerts = [];
@@ -930,7 +944,7 @@ function planSends_(ss, date, onlyPhone) {
           label: 'Off the schedule: ' + shortDate(g.date) + ' ' + clockTime(g.time) + ', ' + g.chamber + ' ' + g.committee
         });
       }
-      var named = g.bills.filter(function (b) { return b.topics.some(function (t) { return topics.indexOf(t) !== -1; }); });
+      var named = g.bills.filter(follows);
       var kind = hearingKind(g);
       // One text a hearing, even if another bill is added to it later.
       if (!named.length || g.everyKey.some(function (k) { return had[k] && had[k][kind]; })) return;
@@ -948,7 +962,7 @@ function planSends_(ss, date, onlyPhone) {
       full: sentInMonth_(mine, log, phone, date.slice(0, 7)) >= MONTH_LIMIT,
       lessonDone: lessonThatDay,
       lessonsOff: !on('lessons'),
-      choice: lessonThatDay || !on('lessons') ? null : chooseText(topics, bills, texts, had, siteUrl),
+      choice: lessonThatDay || !on('lessons') ? null : chooseText(topics, following, texts, had, siteUrl),
       alerts: alerts
     });
   });
@@ -1685,7 +1699,7 @@ function showNext_(ss) {
     lines.push('- ' + k + ': ' + names.length + ' (' + names.slice(0, 10).join(', ') + (names.length > 10 ? ' and more' : '') + ')');
   });
   if (!Object.keys(waiting).length) lines.push('- Nobody.');
-  if (done) lines.push('', 'People with no new bill in their topics: ' + done);
+  if (done) lines.push('', 'People with no new bill to start: ' + done);
   if (full) lines.push('', 'People at the limit of ' + MONTH_LIMIT + ' texts this month: ' + full);
   return lines.concat(showAlerts_(ss, now)).join('\n');
 }
