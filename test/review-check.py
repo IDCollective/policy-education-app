@@ -22,6 +22,8 @@ try:
         first = page.inner_text('#no')
         assert first == 'HB 605' and page.locator('.bubble').count() == 5 and '0 of 69 approved' in page.inner_text('#all'), first
         assert page.locator('.cat').count() == 15
+        # It opens on what changed, with the bill's own words beside each fix.
+        assert page.locator('.change').count() == len(next(b for b in json.loads((ROOT / 'backend/bills/bills.json').read_text()) if b['bill_id'] == first)['changes']) > 5 and 'The bill says' in page.inner_text('#read')
         page.screenshot(path=str(ROOT / 'test/shots/review-1.png'))
         # The bubbles are the exact texts, and a tap opens that day's lesson.
         for i, kind in enumerate(['bill_plain', 'who_it_affects', 'who_wrote', 'what_to_ask', 'speak_up']):
@@ -62,7 +64,7 @@ try:
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'); page.screenshot(path=str(ROOT / 'test/shots/review-small.png'))
         now = page.inner_text('#no'); other = b.new_page(); other.goto(URL); other.wait_for_selector('#main:not([hidden])')
         while other.inner_text('#no') != now: other.click('#skip')
-        other.click('text="Fix the wording"'); other.fill('#f-title', 'Changed elsewhere'); other.click('#read .big'); other.wait_for_function('document.getElementById("say").textContent === "Saved."')
+        other.click('#tabs button >> nth=0'); other.click('text="Fix the wording"'); other.fill('#f-title', 'Changed elsewhere'); other.click('#read .big'); other.wait_for_function('document.getElementById("say").textContent === "Saved."')
         page.click('#approve'); said('words changed in the Sheet'); assert bill(now)['approval'] == 'needs review' and page.inner_text('#title') == 'Changed elsewhere'
         # A lost connection says so and changes nothing.
         page.route('**/call/**', lambda r: r.abort()); page.click('#approve'); said("didn't save"); assert page.is_enabled('#approve')

@@ -53,6 +53,11 @@ var FINISHED = 'finished';
 // What people can tell us they did. The ids match the app.
 var ACTIONS = { contacted: 'Called or wrote a lawmaker', commented: 'Commented online', spoke: 'Spoke at a hearing', attended: 'Went to or watched a hearing', shared: 'Talked about it with someone', other: 'Something else' };
 var NOTE_LIMIT = 500;
+// What someone can report. The ids match the app.
+var REPORT_KINDS = { wrong: 'Something is wrong', old: 'Something changed or is out of date', unclear: 'Something is confusing or unfair', other: 'Something else' };
+var REPORT_LIMIT = 1500;
+// Google limits how many emails go out in a day, and sign-up emails need room too.
+var REPORT_EMAILS_A_DAY = 25;
 var LESSON_LIMITS = { headline: 120, lesson: 3000, words: 1200, wordsWhere: 200, plain: 600 };
 // Hearing alerts go any day, from 10:00 until 19:59.
 var ALERT_UNTIL_HOUR = 20;
@@ -90,7 +95,8 @@ var TABS = [
   { name: 'Hearings', headers: ['bill_id', 'chamber', 'committee', 'date', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'approval', 'approved_at', 'note', 'video', 'video_url', 'starts_later', 'state', 'added_by', 'missed'] },
   { name: 'Invites', headers: ['invite_id', 'kind', 'date', 'time', 'body', 'approval', 'approved_at', 'note'] },
   { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] },
-  { name: 'Actions', headers: ['report_id', 'bill_id', 'action', 'note', 'at'] }
+  { name: 'Actions', headers: ['report_id', 'bill_id', 'action', 'note', 'at'] },
+  { name: 'Reports', headers: ['report_id', 'about', 'kind', 'what_they_said', 'email', 'at', 'status', 'note'] }
 ];
 
 // Columns kept as plain text so the Sheet cannot turn them into dates, numbers or formulas.
@@ -100,7 +106,7 @@ var TEXT_COLUMNS = ['person_id', 'first_name', 'last_initial', 'phone_e164', 'em
   'calendar_invite_id', 'going_with', 'text_id', 'direction', 'body', 'twilio_sid', 'key', 'value', 'where', 'what_happened',
   'bill_id', 'topic', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url',
   'video', 'video_url', 'starts_later', 'added_by', 'history_url', 'text_version', 'approval', 'note', 'kind', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body',
-  'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'texts', 'bills', 'invite_id', 'report_id', 'action'];
+  'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'texts', 'bills', 'invite_id', 'report_id', 'action', 'about', 'what_they_said'];
 
 var SETTINGS_DEFAULTS = [
   ['texts_live', 'no', 'yes sends real text messages through Twilio'],
@@ -192,6 +198,11 @@ function looksLikeName(s) {
   return /^[\p{L}\p{M}' \u2019.\-]+$/u.test(s) && /\p{L}/u.test(s) && !/\.\p{L}{2,}/u.test(s);
 }
 
+// Commas and brackets are refused because the calendar guest list is comma separated.
+function isEmail(v) {
+  return v.length <= 254 && /^[^\s@,;<>()"\\]+@[^\s@,;<>()"\\]+\.[^\s@,;<>()"\\]+$/.test(v);
+}
+
 // Returns { value: cleanData } or { error: answer }.
 // Until visits open, the speaking choice and dates are not asked for, so they are not read.
 function validateSignup(data, requireEmail, visitsOpen) {
@@ -211,8 +222,7 @@ function validateSignup(data, requireEmail, visitsOpen) {
 
   if (data.email !== undefined && data.email !== null && typeof data.email !== 'string') return bad('email', 'email');
   var email = (data.email || '').trim();
-  // Commas and brackets are refused because the calendar guest list is comma separated.
-  if (email && (email.length > 254 || !/^[^\s@,;<>()"\\]+@[^\s@,;<>()"\\]+\.[^\s@,;<>()"\\]+$/.test(email))) return bad('email', 'email');
+  if (email && !isEmail(email)) return bad('email', 'email');
   if (!email && requireEmail) return bad('email', 'email');
 
   var topics = Array.isArray(data.topics) && data.topics.length <= 50 ? uniqueStrings(data.topics) : null;
@@ -564,6 +574,28 @@ function followedBills(topics, picks, bills, had, limits) {
   return out;
 }
 
+// A mistake or an update someone tells us about. Only the words are required.
+function validateReport(data) {
+  function bad(code) { return { error: fail(code, code) }; }
+  if (typeof data.requestId !== 'string' || !/^[A-Za-z0-9_\-]{8,100}$/.test(data.requestId)) return bad('bad_request');
+  var billId = data.billId === undefined ? '' : data.billId;
+  if (typeof billId !== 'string' || (billId && !BILL_ID_PATTERN.test(billId))) return bad('bill');
+  if (typeof data.kind !== 'string' || !Object.prototype.hasOwnProperty.call(REPORT_KINDS, data.kind)) return bad('kind');
+  var day = [1, 2, 3, 4, 5].indexOf(data.day) === -1 || !billId ? 0 : data.day;
+  var words = typeof data.words === 'string' ? data.words.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, REPORT_LIMIT) : '';
+  if (!words) return bad('words');
+  var email = typeof data.email === 'string' ? data.email.trim() : '';
+  if (email && !isEmail(email)) return bad('email');
+  return { value: { requestId: data.requestId, about: billId ? billId + (day ? ', day ' + day : '') : 'The app', kind: data.kind, words: words, email: email } };
+}
+
+function reportEmail(report) {
+  return { subject: 'AI Policy report: ' + report.about, body: [
+    'Someone sent a report through the app.', '', 'About: ' + report.about, 'Kind: ' + REPORT_KINDS[report.kind], '',
+    'What they said:', report.words, '', report.email ? 'They asked for a reply at: ' + report.email : 'They did not ask for a reply.', '',
+    'It is saved on the Reports tab of the sign-up Sheet.'].join('\n') };
+}
+
 function isFinished(b, had) {
   return TEXT_KINDS.every(function (k) { return had[b.key] && had[b.key][k]; });
 }
@@ -779,4 +811,4 @@ function scrubMessage(message) {
     .slice(0, 200);
 }
 
-if (typeof module !== 'undefined') module.exports = { TIME_ZONE, CALENDAR_NAME, CONSENT_VERSION, CONSENT_TEXT, TOPICS, TABS, TEXT_COLUMNS, SETTINGS_DEFAULTS, MAX_BODY_BYTES, BILLS_PER_TOPIC, EDUCATION_LIMIT, FINISHED, ACTIONS, readLimits, validateAction, isFinished, finishedText, cleanPicks, picksText, readPicks, followedBills, TEXT_LIMIT, TEST_PHONE, seedVisits, parseYes, utf8Length, normalizePhone, safeCell, cleanSource, looksLikeName, validateSignup, mergeTopics, parseDateText, parseTimeText, shortDate, clockTime, welcomeText, confirmationEmail, eventTitle, eventDescription, scrubMessage, TEXT_KINDS, BODY_PREFIX, joinWords, welcomeBillsText, billsEmail, billKey, billIdText, BILL_ID_PATTERN, hasLink, priorityNumber, isCapitolUrl, textProblem, lessonStart, LESSON_LIMIT, lessonProblem, isSourceUrl, hearingProblem, hearingKey, hearingKind, hearingAlertText, hearingOffText, TEXT_CHOICES, textChoices, inviteProblem, lessonLink, inAlertWindow, MONTH_LIMIT, chooseText, inSendWindow, nextSendDate, newerVersion, checkBillSeed };
+if (typeof module !== 'undefined') module.exports = { TIME_ZONE, CALENDAR_NAME, CONSENT_VERSION, CONSENT_TEXT, TOPICS, TABS, TEXT_COLUMNS, SETTINGS_DEFAULTS, MAX_BODY_BYTES, BILLS_PER_TOPIC, EDUCATION_LIMIT, FINISHED, ACTIONS, readLimits, validateAction, REPORT_KINDS, REPORT_LIMIT, validateReport, reportEmail, isFinished, finishedText, cleanPicks, picksText, readPicks, followedBills, TEXT_LIMIT, TEST_PHONE, seedVisits, parseYes, utf8Length, normalizePhone, safeCell, cleanSource, looksLikeName, validateSignup, mergeTopics, parseDateText, parseTimeText, shortDate, clockTime, welcomeText, confirmationEmail, eventTitle, eventDescription, scrubMessage, TEXT_KINDS, BODY_PREFIX, joinWords, welcomeBillsText, billsEmail, billKey, billIdText, BILL_ID_PATTERN, hasLink, priorityNumber, isCapitolUrl, textProblem, lessonStart, LESSON_LIMIT, lessonProblem, isSourceUrl, hearingProblem, hearingKey, hearingKind, hearingAlertText, hearingOffText, TEXT_CHOICES, textChoices, inviteProblem, lessonLink, inAlertWindow, MONTH_LIMIT, chooseText, inSendWindow, nextSendDate, newerVersion, checkBillSeed };

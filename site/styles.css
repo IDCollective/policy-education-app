@@ -34,7 +34,7 @@ button:disabled { cursor: default; }
 #step-support::before { background-image: url(img/wash-support.webp); }
 #step-topics::before { background-image: url(img/wash-topics.webp); }
 #step-bills::before, #step-pick::before { background: url(img/wash-dates.webp) top / 100% 844px no-repeat; }
-#step-bill::before, #step-hearings::before, #step-act::before, #step-basics::before { background: url(img/wash-speak.webp) top / 100% 844px no-repeat; }
+#step-bill::before, #step-hearings::before, #step-act::before, #step-ai::before, #step-report::before, #step-basics::before { background: url(img/wash-speak.webp) top / 100% 844px no-repeat; }
 #step-how::before { background-image: url(img/wash-how.webp); }
 #step-texts::before { background-image: url(img/wash-how.webp); }
 #step-you::before { background-image: url(img/wash-you.webp); }
@@ -140,7 +140,7 @@ p.status:empty { padding: 0; }
 .in-line { font-size: 1.1875rem; line-height: 1.4; }
 .in-line:empty { display: none; }
 .in-brand { font-size: min(1.6875rem, 7.6vw); }
-#step-in .foot, #step-bills .foot, #step-bill .foot, #step-hearings .foot, #step-act .foot, #step-basics .foot { gap: 6px; padding-bottom: 26px; }
+#step-in .foot, #step-bills .foot, #step-bill .foot, #step-hearings .foot, #step-act .foot, #step-ai .foot, #step-report .foot, #step-basics .foot { gap: 6px; padding-bottom: 26px; }
 [role="status"].small:empty { display: none; }
 
 /* The bills */
@@ -271,13 +271,21 @@ dialog .link { display: block; width: 100%; margin-bottom: 8px; }
 /* Taking action */
 .past-note { padding: 14px 24px 0; }
 .pick-bill { display: block; margin-top: 12px; font-family: var(--hand); font-size: 1.4375rem; line-height: 1.1; color: var(--deep); }
-#act-bill { width: 100%; min-width: 0; min-height: 3rem; margin-top: 8px; padding: 8px 10px; border: 3px solid var(--deep); border-radius: 0; background: #FFFFFF; color: var(--ink); font: inherit; text-overflow: ellipsis; }
+#act-bill, #report-bill, #report-kind, #report-email { width: 100%; min-width: 0; min-height: 3rem; margin-top: 8px; padding: 8px 10px; border: 3px solid var(--deep); border-radius: 0; background: #FFFFFF; color: var(--ink); font: inherit; text-overflow: ellipsis; }
 #step-act .choices { gap: 8px; padding: 6px 0 0; }
 #step-act .choice { padding: 6px 14px; }
 #step-act .field { margin-top: 18px; }
-#did-note { width: 100%; min-width: 0; margin: 4px 0 0; padding: 10px; border: 3px solid var(--deep); border-radius: 0; background: #FFFFFF; color: var(--ink); font: inherit; resize: vertical; }
+#did-note, #report-words { width: 100%; min-width: 0; margin: 4px 0 0; padding: 10px; border: 3px solid var(--deep); border-radius: 0; background: #FFFFFF; color: var(--ink); font: inherit; resize: vertical; }
 #step-act .note { margin: 10px 0 14px; }
-#did-send { width: 100%; }
+#did-send, #report-send { width: 100%; }
+#report-form .pick-bill { margin-top: 20px; }
+#report-send { margin-top: 20px; }
+.ai-short { padding: 14px 16px; background: var(--cream); font-size: 1.25rem; line-height: 1.35; }
+/* On every screen */
+.always { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; padding: 14px 24px 24px; border-top: 1px solid rgba(30,74,32,.3); font-size: 1rem; }
+.always p { flex: 1 0 100%; }
+.always a { display: inline-flex; align-items: center; min-height: 44px; color: var(--deep); }
 .did-thanks { margin-top: 16px; font-size: 1.1875rem; line-height: 1.4; }
 .did-thanks:empty { display: none; }
 #act-ways a { display: block; width: fit-content; }
+#step-report .contact-email { font-size: min(1em, 4.5vw); }

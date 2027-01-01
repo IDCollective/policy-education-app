@@ -49,3 +49,17 @@ test('her own fix on an approved bill stays approved and live, and newer bill wo
   assert.equal(tab(fakes, 'Bills')[0].title_plain, 'My title');
   assert.equal(tab(fakes, 'Bills')[1].title_plain, 'Newer');
 });
+
+test('she can trade her own wording for the newest, and sees what changed', () => {
+  const { fakes, app, card } = start();
+  app.reviewSave('HB9001', 'bill', JSON.stringify({ title: 'My title', summary: 'Mine.', affects: 'Us.' }), card().stamp);
+  app.reviewApprove('HB9001', card().stamp);
+  assert.ok(JSON.parse(app.reviewUseNewest('HB9001', card().stamp)).problem);
+  app.BILL_SEED = sampleBills().map((b) => ({ ...b, text_version: '2', title_plain: 'Newer', changes: [{ day: 'title', field: 'title_plain', was: 'a', now: 'b', bill: 'c' }] }));
+  app.addBills_(app.BILL_SEED);
+  assert.deepEqual([card().title, card().newer, card().changes.length, card().approved], ['My title', true, 0, true]);
+  assert.deepEqual([card('SB9003').title, card('SB9003').newer, card('SB9003').changes.length], ['Newer', false, 1]);
+  const now = JSON.parse(app.reviewUseNewest('HB9001', card().stamp)).card;
+  assert.deepEqual([now.title, now.newer, now.changes.length, now.approved], ['Newer', false, 1, false]);
+  assert.ok(tab(fakes, 'BillTexts').filter((r) => r.bill_id === 'HB 9001').every((r) => r.approval === 'needs review' && !r.note));
+});

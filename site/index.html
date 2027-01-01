@@ -275,6 +275,65 @@
 <button type="button" class="cut big" data-go="topics">Pick your next bills</button></div>
 </section>
 
+<section class="step" id="step-ai" hidden>
+<div class="top"><h1 tabindex="-1">How we use AI</h1><p>We teach about AI policy, so you should know when AI helped make what you're reading. It did. Here's how, and where people come in.</p></div>
+<div class="hearings">
+<p class="ai-short">AI drafts our bill lessons and the texts that teach them. A person at Intentional Data Collective reviews and approves each bill before you see it.</p>
+<h2>How a lesson gets made</h2>
+<ol class="path">
+<li><strong>People choose.</strong> We decide which topics to cover, which bills come first and what rules the lessons follow: plain words, both sides treated fairly, and nothing that tells you what to think.</li>
+<li><strong>AI writes a draft.</strong> We use Claude, an AI model made by Anthropic. It reads the bill's official text and drafts the five texts and the longer lessons.</li>
+<li><strong>Two more AI reviewers look for mistakes.</strong> Each one reads the whole bill and lists anything in our lessons that is wrong, missing or lopsided. They don't see each other's notes. What they find is checked against the bill and fixed before a person reviews it.</li>
+<li><strong>A person decides.</strong> Someone at Intentional Data Collective reviews the texts and lessons, changes what needs changing and approves them. Until then, they don't go in the app or out by text.</li>
+</ol>
+<h2>What a person doesn't check first</h2>
+<p>Hearing alerts go out on their own, so they reach you in time. AI doesn't write them. A computer program reads the Legislature's official notices twice a day and fills in the date, time and place. It can miss one or get one wrong, so check the official notice before you go.</p>
+<p>The welcome text and the one you get when you finish your bills always use the same wording, which we approved ahead of time.</p>
+<h2>What can still go wrong</h2>
+<ul>
+<li>AI can misread a bill, leave out a condition or sound more sure than it should.</li>
+<li>People can miss things too.</li>
+<li>Bills change as they move, and a lesson may be behind the newest version.</li>
+</ul>
+<p>That's why every lesson links to the bill itself. If the two don't match, trust the bill. Our lessons are for learning, and they aren't legal advice.</p>
+<h2>Your information</h2>
+<p>This app doesn't send your name, number, email or anything you write here to an AI tool. <a href="privacy.html">Privacy Policy</a></p>
+<h2>The app itself</h2>
+<p>We also used Claude to help design, write and test the code for this app.</p>
+<h2>Help us get it right</h2>
+<p>If something looks wrong, out of date or unfair, please tell us. You don't have to be sure.</p>
+<p class="note">Last updated December 31, 2026. We used more than one Claude model for drafting and checking.</p>
+</div>
+<div class="foot"><button type="button" class="cut big" data-go="report">Report an error or update</button></div>
+</section>
+
+<section class="step" id="step-report" hidden>
+<div class="top"><h1 tabindex="-1">Report an error or update</h1><p>Tell us what looks wrong, out of date or unfair. You don't have to be sure. A person at Intentional Data Collective gets every report.</p></div>
+<div class="hearings">
+<form id="report-form" novalidate>
+<label class="pick-bill" for="report-bill">What is it about?</label>
+<select id="report-bill"></select>
+<p class="small" id="report-day"></p>
+<label class="pick-bill" for="report-kind">What kind of problem?</label>
+<select id="report-kind"></select>
+<label class="pick-bill" for="report-words">What should we know?</label>
+<textarea id="report-words" rows="5" maxlength="1500" required aria-describedby="report-hint err-report-words"></textarea>
+<p class="small" id="report-hint">If you can, tell us where you saw it, like a section of the bill or a link.</p>
+<p class="err" id="err-report-words" role="alert"></p>
+<label class="pick-bill" for="report-email">Email, if you'd like a reply (optional)</label>
+<input id="report-email" type="email" autocomplete="email" maxlength="254" aria-describedby="err-report-email">
+<p class="err" id="err-report-email" role="alert"></p>
+<div class="trap" aria-hidden="true"><label for="report-website">Website</label><input id="report-website" type="text" tabindex="-1" autocomplete="off"></div>
+<p class="err" id="err-report" role="alert"></p>
+<button type="submit" class="cut" id="report-send" disabled>Send it</button>
+</form>
+<p class="did-thanks" id="report-thanks" role="status"></p>
+<p class="note">You can also email us at <span class="contact-email" data-contact>dominique.charlie@intentionaldatacollective.org</span></p>
+</div>
+<div class="foot"><button type="button" class="link" data-go="ai">How we use AI</button>
+<button type="button" class="link" data-go="bills">Read the bills</button></div>
+</section>
+
 <section class="step" id="step-basics" hidden>
 <div class="top"><h1 tabindex="-1">What HB and SB mean</h1><p>The letters tell you where a bill starts. That decides who hears it first, and how you can weigh in.</p></div>
 <div class="hearings">
@@ -307,6 +366,12 @@
 </div>
 <div class="foot"><button type="button" class="cut big" data-go="bills">Read the bills</button></div>
 </section>
+
+<nav class="always" aria-label="About this app">
+<p>Our bill lessons are drafted with AI and reviewed by people.</p>
+<a href="#ai">How we use AI</a>
+<a href="#report" id="always-report">Report an error or update</a>
+</nav>
 
 <dialog id="install" aria-labelledby="install-title">
 <h2 id="install-title" tabindex="-1" autofocus>Put this app on your phone</h2>

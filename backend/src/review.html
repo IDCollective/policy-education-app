@@ -34,7 +34,14 @@ button { cursor: pointer; }
 .state.ok { background: var(--forest); color: var(--paper); }
 #title { margin-top: 4px; font: 700 34px/1 var(--marker); color: var(--deep); }
 a { color: var(--deep); }
-#wrong { margin-top: 10px; padding: 8px 12px; border: 2px solid var(--orange); background: #FFFFFF; }
+#newer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.was, .now { white-space: pre-line; }
+.was { margin-top: 6px; padding: 10px 12px; background: #F3ECE6; }
+.now { padding: 10px 12px; background: var(--sage); }
+.change + .change { margin-top: 26px; }
+.change b { display: block; font-size: 14px; }
+.change .why { margin-top: 8px; }
+#wrong, #newer { margin-top: 10px; padding: 8px 12px; border: 2px solid var(--orange); background: #FFFFFF; }
 #body { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 24px; min-height: 0; padding: 0 24px; }
 #phone { display: flex; flex-direction: column; min-height: 0; border: 9px solid var(--ink); border-bottom: 0; border-radius: 38px 38px 0 0; background: #FFFFFF; overflow: hidden; }
 #phone > p { padding: 12px 10px 8px; border-bottom: 1px solid var(--line); text-align: center; font-weight: 700; font-size: 14px; }
@@ -93,6 +100,7 @@ button:disabled { opacity: .5; cursor: default; }
 <div class="line"><span id="no"></span><span class="state" id="state"></span><span id="topics"></span><a id="url">Read the real bill</a></div>
 <h1 id="title" tabindex="-1"></h1>
 <div id="wrong" hidden></div>
+<div id="newer" hidden><span>There is newer wording for this bill. It was left out because you changed some of the words yourself.</span> <button type="button" class="small" id="newest">Use the newest wording</button></div>
 </header>
 <div id="body">
 <section id="phone" aria-label="The five texts"><p>Intentional Data Collective</p><div id="texts"></div></section>
@@ -154,7 +162,7 @@ button:disabled { opacity: .5; cursor: default; }
   }
   function open(b, back) {
     if (now && !back && now !== b) trail.push(now.key);
-    now = b; part = 0; editing = false;
+    now = b; part = b.changes.length && !b.approved ? 6 : 0; editing = false;
     paint();
     $('texts').scrollTop = 0;
     $('title').focus({ preventScroll: true });
@@ -195,6 +203,7 @@ button:disabled { opacity: .5; cursor: default; }
     $('topics').textContent = now.topics.map(function (id) { var t = data.topics.filter(function (x) { return x.id === id; })[0]; return t ? t.label : id; }).join(', ');
     $('url').href = /^https:\/\/capitol\.texas\.gov\//.test(now.url) ? now.url : 'https://capitol.texas.gov/';
     $('title').textContent = now.title;
+    $('newer').hidden = !now.newer;
     $('wrong').hidden = !now.wrong.length;
     $('wrong').textContent = now.wrong.length ? 'This one needs a fix before you can approve it: ' + now.wrong.join(' ') : '';
   }
@@ -215,11 +224,11 @@ button:disabled { opacity: .5; cursor: default; }
   }
 
   function paintTabs() {
-    $('tabs').replaceChildren.apply($('tabs'), ['The bill'].concat(DAYS).map(function (name, i) {
+    $('tabs').replaceChildren.apply($('tabs'), ['The bill'].concat(DAYS, now.changes.length ? ['What changed (' + now.changes.length + ')'] : []).map(function (name, i) {
       var b = button('', name, function () {
         leave(function () {
           part = i; paintTexts(); paintTabs(); paintRead();
-          if (i) $('texts').querySelectorAll('.bubble')[i - 1].scrollIntoView({ block: 'nearest' });
+          if (i && i < 6) $('texts').querySelectorAll('.bubble')[i - 1].scrollIntoView({ block: 'nearest' });
           $('tabs').children[i].focus();
         });
       });
@@ -249,6 +258,7 @@ button:disabled { opacity: .5; cursor: default; }
 
   function paintRead() {
     var d = part ? now.days[part - 1] : null, out = [];
+    if (part === 6) return paintChanges();
     if (editing) return paintEdit(d);
     if (!part || d) out.push(button('small top', 'Fix the wording', function () { editing = true; paintRead(); paintFoot(); say(''); }));
     if (!part) {
@@ -270,6 +280,18 @@ button:disabled { opacity: .5; cursor: default; }
       out.push(s);
     } else out.push(el('p', '', 'This day is missing from the Sheet.'));
     $('read').replaceChildren.apply($('read'), out);
+    $('read').scrollTop = 0;
+  }
+
+  function paintChanges() {
+    var names = { title: 'Title', summary: 'What it does', affects: 'Who it affects' };
+    $('read').replaceChildren.apply($('read'), now.changes.map(function (c) {
+      var box = el('div', 'change');
+      box.append(el('h3', '', names[c.day] || DAYS[c.day - 1] + (c.field === 'body' ? ', the text' : ', the longer lesson')));
+      [['was', 'Before', c.was], ['now', 'Now', c.now]].forEach(function (x) { if (x[2]) { var p = el('div', x[0]); p.append(el('b', '', x[1]), x[2]); box.append(p); } });
+      if (c.bill) box.append(el('p', 'why', 'The bill says: ' + c.bill));
+      return box;
+    }));
     $('read').scrollTop = 0;
   }
 
@@ -331,7 +353,7 @@ button:disabled { opacity: .5; cursor: default; }
     $('undo').hidden = !now.approved;
     $('skip').textContent = now.approved ? 'Next one to review' : 'Skip for now';
     $('approve').disabled = busy || editing || now.wrong.length > 0;
-    $('undo').disabled = $('skip').disabled = busy || editing;
+    $('newest').disabled = $('undo').disabled = $('skip').disabled = busy || editing;
     $('back').disabled = busy || editing || !trail.length;
     var save = $('read').querySelector('.row .big');
     if (save) save.disabled = busy;
@@ -354,6 +376,15 @@ button:disabled { opacity: .5; cursor: default; }
       if (r.card) swap(r.card);
       paint();
       say(r.problem || now.id + ' needs your review again.', !!r.problem);
+    });
+  });
+  $('newest').addEventListener('click', function () {
+    if (!window.confirm('This replaces the wording you changed on ' + now.id + ' with the newest version, and the bill will need your approval again. Go ahead?')) return;
+    call('reviewUseNewest', [now.key, now.stamp], function (r) {
+      if (r.card) swap(r.card);
+      if (!r.problem) part = now.changes.length ? 6 : 0;
+      paint();
+      say(r.problem || 'You have the newest wording for ' + now.id + '.', !!r.problem);
     });
   });
   $('skip').addEventListener('click', function () { skipped[now.key] = true; say(''); onward(); });

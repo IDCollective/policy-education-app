@@ -195,5 +195,31 @@ test('the app and the Sheet agree on what people can tell us', async () => {
   const { readFile } = await import('node:fs/promises');
   const window = {};
   new Function('window', await readFile(new URL('../site/config.js', import.meta.url), 'utf8'))(window);
+  assert.deepEqual(Object.fromEntries(window.CAPITOL.REPORTS.map((a) => [a.id, a.label])), { ...core.REPORT_KINDS });
   assert.deepEqual(Object.fromEntries(window.CAPITOL.ACTIONS.map((a) => [a.id, a.label])), { ...core.ACTIONS });
+});
+
+const complain = (app, extra) => JSON.parse(app.doPost({ postData: { contents: JSON.stringify({ action: 'report', requestId: `report-request-${++counter}`, billId: 'HB 9001', day: 2, kind: 'wrong', words: 'The date is off.\nSee section 2.', email: '', website: '', ...extra }) } }).getContent());
+
+test('a report is saved and emailed once, and a mail problem never loses it', () => {
+  const { fakes, app } = start();
+  assert.deepEqual(complain(app, { requestId: 'same-report', email: 'ana@example.org' }), { ok: true });
+  assert.deepEqual(complain(app, { requestId: 'same-report' }), { ok: true });
+  let rows = tab(fakes, 'Reports');
+  assert.deepEqual(rows.map((r) => [r.about, r.kind, r.what_they_said, r.email, r.status]), [['HB 9001, day 2', 'Something is wrong', 'The date is off.\nSee section 2.', 'ana@example.org', 'new']]);
+  assert.equal(fakes.mail.length, 1);
+  assert.match(JSON.stringify(fakes.mail[0]), /dominique\.charlie@intentionaldatacollective\.org.*HB 9001, day 2.*The date is off.*ana@example\.org/);
+  assert.equal(complain(app, { billId: '', day: 3 }).ok, true);
+  assert.equal(tab(fakes, 'Reports')[1].about, 'The app');
+  complain(app, { website: 'spam' });
+  for (const [bad, error] of [[{ words: ' ' }, 'words'], [{ words: 5 }, 'words'], [{ kind: 'toString' }, 'kind'], [{ billId: '=1' }, 'bill'], [{ email: 'nope' }, 'email'], [{ email: 'a@b.co, c@d.co' }, 'email'], [{ requestId: '' }, 'bad_request']]) assert.equal(complain(app, bad).error, error);
+  assert.equal(tab(fakes, 'Reports').length, 2);
+  complain(app, { words: '=IMPORTXML("http://x")' });
+  assert.ok(/^'?=IMPORTXML/.test(tab(fakes, 'Reports')[2].what_they_said));
+  for (let i = 0; i < 40; i++) assert.equal(complain(app, {}).ok, true);
+  assert.equal(fakes.mail.length, 25);
+  assert.equal(tab(fakes, 'Reports').length, 43);
+  for (let i = 0; i < 30; i++) complain(app, {});
+  assert.equal(complain(app, {}).error, 'busy');
+  assert.equal(post(app, {}).ok, true);
 });

@@ -25,6 +25,13 @@ window.CAPITOL = {
     { id: 'shared', label: 'Talked about it with someone' },
     { id: 'other', label: 'Something else' }
   ],
+  // What people can report. The ids match REPORT_KINDS in the Sheet's code.
+  REPORTS: [
+    { id: 'wrong', label: 'Something is wrong' },
+    { id: 'old', label: 'Something changed or is out of date' },
+    { id: 'unclear', label: 'Something is confusing or unfair' },
+    { id: 'other', label: 'Something else' }
+  ],
   TOPICS: [
     { id: 'data-centers', label: 'Data centers', line: 'Who pays for the power and water big AI buildings use' },
     { id: 'surveillance', label: 'Surveillance and plate readers', line: 'Cameras and tracking in our neighborhoods' },

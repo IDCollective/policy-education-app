@@ -38,10 +38,13 @@ function splitText_(t, bill, siteUrl) {
 }
 
 function reviewCard_(shown) {
-  var b = shown.bill;
+  var b = shown.bill, seed = seedFor_(b.key);
   return {
     key: b.key, id: billIdText(b.id), topics: b.topics, title: b.title, summary: b.summary, affects: b.affects, author: b.author, status: b.status,
     url: b.url, historyUrl: b.historyUrl, matches: b.matches, approved: b.approved && !b.hold, hold: b.hold, wrong: shown.wrong, stamp: wordStamp_(shown.words),
+    // Newer words are waiting, and hers were left alone because she changed them.
+    newer: Boolean(seed && newerVersion(seed.text_version, b.version)),
+    changes: seed && seed.text_version === b.version && seed.changes || [],
     days: TEXT_KINDS.map(function (kind) {
       var t = shown.texts.map[b.key + '|' + kind];
       if (!t) return null;
@@ -52,6 +55,26 @@ function reviewCard_(shown) {
       };
     })
   };
+}
+
+function seedFor_(key) {
+  if (typeof BILL_SEED === 'undefined') return null;
+  return BILL_SEED.filter(function (x) { return billKey(x.bill_id) === key; })[0] || null;
+}
+
+// Gives up her own wording on one bill and takes the newest, which then needs her review.
+function reviewUseNewest(key, stamp) {
+  return changeBill_(key, stamp, function (shown) {
+    var seed = seedFor_(key);
+    if (!seed || !newerVersion(seed.text_version, shown.bill.version)) return 'There is no newer wording for this bill.';
+    shown.bill.rows.forEach(function (r) { writeCells_(shown.bills.table, r.row, [{ note: '' }]); });
+    TEXT_KINDS.forEach(function (kind) {
+      var t = shown.texts.map[key + '|' + kind];
+      if (t) t.rows.forEach(function (r) { writeCells_(shown.texts.table, r.row, [{ note: '' }]); });
+    });
+    addBills_([seed]);
+    return '';
+  });
 }
 
 // Runs one change with the lock held, and sends back the bill as it now stands.

@@ -193,6 +193,9 @@ with sync_playwright() as p:
         page.goto(BASE + '#hearings'); step(page, 'hearings'); page.wait_for_selector('#hearing-list .hearing'); hook('hearings')
         page.goto(BASE + '#basics'); step(page, 'basics'); hook('basics')
         page.goto(BASE + '#next/HB-9001.HB-9002'); page.wait_for_selector('#act-ways dt'); hook('act')
+        page.goto(BASE + '#ai'); step(page, 'ai'); hook('ai')
+        page.goto(BASE + '#report'); step(page, 'report'); hook('report')
+        check(page.is_visible('.always a') and page.evaluate("[...document.querySelectorAll('.always a')].every((a) => a.getBoundingClientRect().right <= innerWidth)"), f'{tag} footer fits')
         done(page, tag)
 
     # Flow, history, storage, disabled states.
@@ -442,6 +445,30 @@ with sync_playwright() as p:
     page.goto(BASE + '#bill/HB-9004'); page.goto(BASE + '#act/HB-9004'); page.wait_for_function("document.querySelector('#act-bill').value === 'HB 9004'")
     page.goto(BASE + '#next/<b>.nope'); page.wait_for_selector('#act-ways dt'); check(page.inner_text('#act-title') == 'Take action', 'junk in the link')
     done(page, 'finish')
+
+    # How we use AI, and a way to report a mistake, from every screen.
+    fake = Fake()
+    page = open_page(browser, fake, reduced_motion='reduce')
+    for name in ('start', 'support', 'topics', 'you', 'bills', 'hearings', 'act', 'basics', 'ai', 'report'):
+        page.goto(BASE + '#' + name); step(page, name)
+        check(page.is_visible('.always a[href="#ai"]') and page.is_visible('#always-report'), f'both links on {name}')
+    page.goto(BASE + '#bill/HB-9001/2'); page.wait_for_function("document.getElementById('bill-id').textContent.includes('day 2')")
+    page.click('.always a[href="#ai"]'); step(page, 'ai'); words = page.inner_text('#step-ai')
+    check('Claude' in words and 'A person decides' in words and "AI doesn't write them" in words and page.evaluate('document.activeElement.tagName') == 'H1', 'AI page')
+    page.go_back(); page.wait_for_function("document.getElementById('bill-id').textContent.includes('day 2')"); page.click('#always-report'); page.wait_for_selector('#step-report:not([hidden])')
+    check(page.url.endswith('#report/HB-9001/2') and page.input_value('#report-bill') == 'HB 9001' and page.inner_text('#report-day') == 'Day 2: Who it affects' and page.is_disabled('#report-send'), 'the form knows the bill and day')
+    page.select_option('#report-kind', 'old'); page.fill('#report-words', 'The hearing moved.'); page.fill('#report-email', 'nope'); page.click('#report-send')
+    check('email' in page.inner_text('#err-report-email') and not fake.posts, 'a bad email is caught'); page.fill('#report-email', 'ana@example.org')
+    fake.answer = {'ok': False, 'error': 'server'}; page.click('#report-send'); page.wait_for_selector('#err-report:not(:empty)'); check(page.input_value('#report-words') == 'The hearing moved.', 'a failed report keeps the words'); layout(page, 'report failed')
+    fake.answer = {'ok': True}; page.click('#report-send'); page.wait_for_selector('#report-thanks:not(:empty)'); sent = dict(fake.posts[-1])
+    check(sent.pop('requestId') == fake.posts[0]['requestId'] and sent == {'action': 'report', 'billId': 'HB 9001', 'day': 2, 'kind': 'old', 'words': 'The hearing moved.', 'email': 'ana@example.org', 'website': ''}, f'report sent {sent}')
+    check('write back' in page.inner_text('#report-thanks') and page.input_value('#report-email') == '', 'thanked'); layout(page, 'report thanked')
+    check('ana@' not in page.evaluate('JSON.stringify({...localStorage, ...sessionStorage})'), 'no email kept on the phone')
+    page.select_option('#report-bill', ''); page.fill('#report-words', 'x'); check(page.inner_text('#report-day') == '', 'the day goes with the bill'); page.click('#report-send'); page.wait_for_selector('#report-thanks:not(:empty)')
+    check(fake.posts[-1]['billId'] == '' and fake.posts[-1]['day'] == 0, 'about the app')
+    done(page, 'ai and report')
+    page = open_page(browser, Fake(get_fails=9)); page.goto(BASE + '#report/HB-605/9'); page.wait_for_selector('#step-report:not([hidden])'); page.wait_for_timeout(200)
+    check(page.input_value('#report-bill') == 'HB 605' and page.inner_text('#report-day') == '', 'the form works when the bills do not load'); done(page, 'report without bills')
 
     # Require email, honest loading states, motion.
     fake = Fake(requireEmail=True)

@@ -14,7 +14,7 @@
   document.querySelectorAll('[data-consent]').forEach((el) => { el.textContent = cfg.CONSENT_TEXT; });
   if (!document.getElementById('app')) return;
 
-  const STEPS = ['start', 'support', 'topics', 'pick', 'how', 'texts', 'you', 'in', 'bills', 'bill', 'hearings', 'act', 'basics'];
+  const STEPS = ['start', 'support', 'topics', 'pick', 'how', 'texts', 'you', 'in', 'bills', 'bill', 'hearings', 'act', 'ai', 'report', 'basics'];
   const STORE = 'capitol-answers';
   const TIMEOUT_MS = 20000;
   const MINE = 'capitol-my-topics';
@@ -84,6 +84,9 @@
   let actBills = '';
   let report = null;
   let telling = false;
+  let reportAbout = '';
+  let complaint = null;
+  let reporting = false;
   let flapTimer = null;
   let installPrompt = null;
 
@@ -207,12 +210,17 @@
     const wanted = STEPS.includes(name) ? name : installed() && !asked ? 'bills' : 'start';
     const step = firstMissing(wanted) || wanted;
     const billId = step === 'bill' ? asked.slice(5) : null;
-    const hash = step === 'bills' ? billsHash() : step === 'bill' || step === 'act' ? '#' + asked : '#' + step;
+    const hash = step === 'bills' ? billsHash() : step === 'bill' || step === 'act' || step === 'report' ? '#' + asked : '#' + step;
     if (hash !== window.location.hash && (asked || step === 'bills')) window.history.replaceState(null, '', hash);
     const forBills = step === 'act' ? asked.slice(4) : '';
     const moved = forBills !== actBills;
     actBills = forBills;
-    if (step !== currentStep || billId !== currentBill || (step === 'act' && moved)) show(step, billId, moveFocus);
+    const about = step === 'report' ? asked.slice(7) : '';
+    const otherReport = step === 'report' && about !== reportAbout;
+    if (step === 'report') reportAbout = about;
+    // From a bill or a lesson, the report link already knows which one.
+    $('always-report').href = '#report' + (step === 'bill' ? '/' + billId : '');
+    if (otherReport || step !== currentStep || billId !== currentBill || (step === 'act' && moved)) show(step, billId, moveFocus);
   }
 
   function show(step, billId, moveFocus) {
@@ -226,6 +234,7 @@
     if (step === 'bill') renderBill();
     if (step === 'hearings') renderHearings();
     if (step === 'act') renderAct(true);
+    if (step === 'report') renderReport(true);
     if (moveFocus) $('step-' + step).querySelector('h1').focus({ preventScroll: true });
   }
 
@@ -500,6 +509,7 @@
     if (currentStep === 'bill') renderBill();
     if (currentStep === 'hearings') renderHearings();
     if (currentStep === 'act') renderAct(false);
+    if (currentStep === 'report') renderReport(false);
   }
 
   function billsMessage() {
@@ -927,6 +937,69 @@
     paintDid();
   }
 
+  // ---------- reporting a mistake ----------
+
+  function option(value, text) {
+    const o = el('option', '', text);
+    o.value = value;
+    return o;
+  }
+
+  // "HB-605/2" is the second lesson of HB 605.
+  function reportTarget() {
+    const [bill, day] = reportAbout.split('/');
+    return { id: billIds(bill)[0] || '', day: /^[1-5]$/.test(day) ? Number(day) : 0 };
+  }
+
+  function renderReport(fresh) {
+    const target = reportTarget();
+    const was = $('report-bill').value;
+    const list = billsState.list.map((b) => option(b.id, b.id + ': ' + b.title));
+    // The bill they came from stays on the list even when the list did not load.
+    if (target.id && !billsState.list.some((b) => b.id === target.id)) list.unshift(option(target.id, target.id));
+    $('report-bill').replaceChildren(option('', 'The app, a text or something else'), ...list);
+    $('report-bill').value = fresh ? target.id : was || target.id;
+    if (fresh) ['report-thanks', 'err-report', 'err-report-words', 'err-report-email'].forEach((id) => { $(id).textContent = ''; });
+    paintReport();
+  }
+
+  function paintReport() {
+    const target = reportTarget();
+    const day = target.day && $('report-bill').value === target.id ? target.day : 0;
+    $('report-day').textContent = day ? 'Day ' + day + ': ' + DAYS_OF_A_BILL[day - 1][1] : '';
+    $('report-send').disabled = reporting || !value('report-words');
+    $('report-send').textContent = reporting ? 'Sending' : value('report-words') ? 'Send it' : 'Tell us what you found';
+    return day;
+  }
+
+  async function sendReport(event) {
+    event.preventDefault();
+    if (reporting || !value('report-words')) return;
+    ['err-report', 'err-report-words', 'err-report-email'].forEach((id) => { $(id).textContent = ''; });
+    const email = value('report-email');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('err-report-email').textContent = ERRORS.email; $('report-email').focus(); return; }
+    const body = { action: 'report', billId: $('report-bill').value, day: paintReport(), kind: $('report-kind').value, words: value('report-words'), email: email, website: $('report-website').value };
+    const key = JSON.stringify(body);
+    if (!complaint || complaint.key !== key) complaint = { key: key, id: newId() };
+    reporting = true;
+    paintReport();
+    let data = null;
+    try {
+      data = await requestJson(cfg.ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ requestId: complaint.id }, body)) });
+    } catch (e) { /* network, timeout or unreadable answer */ }
+    reporting = false;
+    if (data && data.ok === true) {
+      complaint = null;
+      ['report-words', 'report-email'].forEach((id) => { $(id).value = ''; });
+      $('report-thanks').textContent = 'Thank you. We got it, and a person will look at it.' + (email ? ' We will write back to the email you gave.' : '');
+    } else if (data && data.error === 'email') {
+      $('err-report-email').textContent = ERRORS.email;
+    } else {
+      $('err-report').textContent = "That didn't go through. What you wrote is still here. Try again, or email us at the address below.";
+    }
+    paintReport();
+  }
+
   // ---------- contact details ----------
 
   const value = (id) => $(id).value.trim();
@@ -1295,6 +1368,10 @@
     });
     $('form').addEventListener('submit', submit);
     $('did-form').addEventListener('submit', tell);
+    $('report-form').addEventListener('submit', sendReport);
+    $('report-words').addEventListener('input', () => { $('report-thanks').textContent = ''; paintReport(); });
+    $('report-bill').addEventListener('change', paintReport);
+    cfg.REPORTS.forEach((r) => $('report-kind').append(option(r.id, r.label)));
     $('act-bill').addEventListener('change', () => { $('did-thanks').textContent = ''; paintWays(); });
     $('bills-retry').addEventListener('click', () => { loadBills(); $('step-bills').querySelector('h1').focus(); });
     document.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', share));

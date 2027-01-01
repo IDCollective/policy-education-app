@@ -32,7 +32,7 @@ function handlePost_(e) {
   if (typeof raw !== 'string' || utf8Length(raw) > MAX_BODY_BYTES) return fail('bad_request');
   var data;
   try { data = JSON.parse(raw); } catch (err) { return fail('bad_request'); }
-  if (!data || typeof data !== 'object' || Array.isArray(data) || (data.action !== 'signup' && data.action !== 'did')) return fail('bad_request');
+  if (!data || typeof data !== 'object' || Array.isArray(data) || ['signup', 'did', 'report'].indexOf(data.action) === -1) return fail('bad_request');
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var settings = readSettings_(ss);
@@ -41,6 +41,12 @@ function handlePost_(e) {
     if (data.website) return { ok: true };
     var report = validateAction(data);
     return report.error || withLock_(function () { return saveAction_(ss, report.value); });
+  }
+
+  if (data.action === 'report') {
+    if (data.website) return { ok: true };
+    var told = validateReport(data);
+    return told.error || withLock_(function () { return saveReport_(ss, settings, told.value); });
   }
 
   // Bots fill the hidden field. Tell them it worked and keep nothing.
@@ -181,20 +187,47 @@ function withLock_(work) {
 
 // One row for each thing they did, so the tab is easy to count. Nothing here says who they are.
 function saveAction_(ss, input) {
-  var cache = CacheService.getScriptCache();
-  var cacheKey = 'did:' + input.requestId;
-  if (cache.get(cacheKey)) return { ok: true };
-  var nowMs = Date.now();
-  var recent = JSON.parse(cache.get('reports') || '[]').filter(function (t) { return nowMs - t < RATE_WINDOW_SECONDS * 1000; });
-  if (recent.length >= RATE_LIMIT) return fail('busy');
+  var turn = takeTurn_('did', input.requestId);
+  if (turn) return turn;
   if (!readBills_(ss).byKey[billKey(input.billId)]) return fail('bill', 'billId');
   var id = Utilities.getUuid(), at = new Date();
   appendRows_(readTable_(ss, 'Actions', ['report_id', 'bill_id', 'action', 'note', 'at']), input.did.map(function (a, i) {
     return { report_id: id, bill_id: input.billId, action: ACTIONS[a], note: i ? '' : input.note, at: at };
   }));
-  recent.push(nowMs);
-  cache.put('reports', JSON.stringify(recent), RATE_WINDOW_SECONDS);
-  cache.put(cacheKey, '1', REQUEST_MEMORY_SECONDS);
+  countTurn_('did', input.requestId);
+  return { ok: true };
+}
+
+// The same answer sent twice is saved once, and a flood is turned away.
+function takeTurn_(name, requestId) {
+  var cache = CacheService.getScriptCache();
+  if (cache.get(name + ':' + requestId)) return { ok: true };
+  return recentTurns_(name).length >= RATE_LIMIT ? fail('busy') : null;
+}
+
+function recentTurns_(name) {
+  var nowMs = Date.now();
+  return JSON.parse(CacheService.getScriptCache().get(name + 's') || '[]').filter(function (t) { return nowMs - t < RATE_WINDOW_SECONDS * 1000; });
+}
+
+function countTurn_(name, requestId) {
+  var cache = CacheService.getScriptCache();
+  cache.put(name + 's', JSON.stringify(recentTurns_(name).concat(Date.now())), RATE_WINDOW_SECONDS);
+  cache.put(name + ':' + requestId, '1', REQUEST_MEMORY_SECONDS);
+}
+
+// ---------- mistakes and updates people report ----------
+
+function saveReport_(ss, settings, input) {
+  var turn = takeTurn_('report', input.requestId);
+  if (turn) return turn;
+  var t = readTable_(ss, 'Reports', ['report_id', 'about', 'kind', 'what_they_said', 'email', 'at', 'status']);
+  var now = new Date(), today = today_();
+  var sentToday = t.rows.filter(function (r) { return dateText_(t.get(r, 'at'), TIME_ZONE) === today; }).length;
+  appendRows_(t, [{ report_id: Utilities.getUuid(), about: input.about, kind: REPORT_KINDS[input.kind], what_they_said: input.words, email: input.email, at: now, status: 'new' }]);
+  countTurn_('report', input.requestId);
+  // Saved already, so a mail problem never loses a report.
+  if (settings.helpEmail && sentToday < REPORT_EMAILS_A_DAY) sendEmail_(settings, settings.helpEmail, reportEmail(input), '');
   return { ok: true };
 }
 
