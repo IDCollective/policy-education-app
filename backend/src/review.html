@@ -41,6 +41,16 @@ a { color: var(--deep); }
 .change + .change { margin-top: 26px; }
 .change b { display: block; font-size: 14px; }
 .change .why { margin-top: 8px; }
+#tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+#box { margin-bottom: 20px; padding: 14px 16px; background: var(--note); }
+#box blockquote, .mine blockquote { margin: 6px 0 0; padding-left: 10px; border-left: 4px solid var(--orange); font-size: 15px; white-space: pre-line; }
+#mine { clear: both; margin-top: 28px; padding-top: 4px; border-top: 3px solid var(--deep); }
+.mine { margin-top: 12px; }
+.mine .hint { margin: 0; }
+.mine p { white-space: pre-line; }
+.mine .reply { margin-top: 6px; padding: 9px 12px; background: var(--sage); }
+.mine button { margin-top: 6px; }
+.bubble { cursor: pointer; }
 #wrong, #newer { margin-top: 10px; padding: 8px 12px; border: 2px solid var(--orange); background: #FFFFFF; }
 #body { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 24px; min-height: 0; padding: 0 24px; }
 #phone { display: flex; flex-direction: column; min-height: 0; border: 9px solid var(--ink); border-bottom: 0; border-radius: 38px 38px 0 0; background: #FFFFFF; overflow: hidden; }
@@ -120,7 +130,7 @@ button:disabled { opacity: .5; cursor: default; }
   var DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
   var PARTS = ['What it would do', 'Who it affects', "Who's behind it", 'Questions to ask', 'Where it stands'];
   var $ = function (id) { return document.getElementById(id); };
-  var data = null, now = null, part = 0, only = '', editing = false, busy = false, skipped = {}, trail = [];
+  var data = null, now = null, part = 0, only = '', editing = false, picked = '', busy = false, skipped = {}, trail = [];
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -145,18 +155,20 @@ button:disabled { opacity: .5; cursor: default; }
 
   // ---------- which bill ----------
 
-  function inTopic(b) { return !only || b.topics.indexOf(only) !== -1; }
+  function open_(b) { return b.suggestions.some(function (s) { return !s.answered; }); }
+  function inTopic(b) { return !only || (only === '~' ? b.suggestions.length > 0 : b.topics.indexOf(only) !== -1); }
   function tally(id) {
     var all = data.bills.filter(function (b) { return b.topics.indexOf(id) !== -1; });
     return { all: all.length, done: all.filter(function (b) { return b.approved; }).length, goal: Math.min(data.perTopic, all.length) };
   }
   // Fill the emptiest need first: a bill in a category that is still short of 3, by priority. Then everything else.
   function nextBill() {
-    var left = data.bills.filter(function (b) { return !b.approved && !b.hold && !skipped[b.key] && inTopic(b); });
+    var left = data.bills.filter(function (b) { return !b.approved && !b.hold && !skipped[b.key] && !open_(b) && inTopic(b); });
     return left.filter(function (b) { return b.topics.some(function (t) { var n = tally(t); return n.done < n.goal; }); })[0] || left[0] || null;
   }
   function leave(go) {
-    if (editing && !window.confirm('Leave without saving your changes?')) return;
+    var typed = editing === 'suggest' ? $('f-suggest').value.trim() : editing;
+    if (typed && !window.confirm(editing === 'suggest' ? 'Leave without sending your suggestion?' : 'Leave without saving your changes?')) return;
     if (editing) { editing = false; paintTexts(); }
     go();
   }
@@ -182,11 +194,14 @@ button:disabled { opacity: .5; cursor: default; }
     var done = data.bills.filter(function (b) { return b.approved; }).length;
     var short = data.topics.filter(function (t) { var n = tally(t.id); return n.done < n.goal; }).length;
     $('all').textContent = done + ' of ' + data.bills.length + ' approved. ' + (short ? short + (short === 1 ? ' category still needs' : ' categories still need') + ' more.' : 'Every category has enough to open.');
-    $('cats').replaceChildren.apply($('cats'), [{ id: '', label: 'All categories' }].concat(data.topics).map(function (t) {
+    var waiting = data.bills.filter(open_).length, any = data.bills.some(function (b) { return b.suggestions.length; });
+    var first = [{ id: '', label: 'All categories' }].concat(any ? [{ id: '~', label: 'Your suggestions' }] : []);
+    $('cats').replaceChildren.apply($('cats'), first.concat(data.topics).map(function (t) {
       var b = button('cat', '', function () { leave(function () { only = t.id; skipped = {}; var n = nextBill() || data.bills.filter(inTopic)[0]; if (n) open(n); else paint(); say(''); }); });
       b.setAttribute('aria-pressed', String(only === t.id));
       b.append(el('b', '', t.label));
-      if (t.id) {
+      if (t.id === '~') b.append(el('span', 'dots', waiting ? waiting + (waiting === 1 ? ' bill is' : ' bills are') + ' waiting on Claude' : 'All answered'));
+      else if (t.id) {
         var n = tally(t.id), dots = el('span', 'dots');
         for (var i = 0; i < n.goal; i++) dots.append(el('span', 'dot' + (i < n.done ? ' on' : '')));
         dots.append(el('span', '', n.done + ' of ' + n.all));
@@ -198,7 +213,7 @@ button:disabled { opacity: .5; cursor: default; }
 
   function paintHead() {
     $('no').textContent = now.id;
-    $('state').textContent = now.approved ? 'Approved' : now.hold ? 'On hold' : 'Needs your review';
+    $('state').textContent = now.approved ? 'Approved' : now.hold ? 'On hold' : open_(now) ? 'Waiting on your suggestion' : 'Needs your review';
     $('state').className = 'state' + (now.approved ? ' ok' : '');
     $('topics').textContent = now.topics.map(function (id) { var t = data.topics.filter(function (x) { return x.id === id; })[0]; return t ? t.label : id; }).join(', ');
     $('url').href = /^https:\/\/capitol\.texas\.gov\//.test(now.url) ? now.url : 'https://capitol.texas.gov/';
@@ -212,7 +227,13 @@ button:disabled { opacity: .5; cursor: default; }
     var out = [];
     now.days.forEach(function (d, i) {
       out.push(el('p', 'when', DAYS[i] + ' 10:00 AM'));
-      var b = button('bubble', '', function () { leave(function () { part = i + 1; paintTexts(); paintTabs(); paintRead(); }); });
+      // Not a real button, so the words in it can be highlighted.
+      var b = el('div', 'bubble');
+      b.setAttribute('role', 'button');
+      b.tabIndex = 0;
+      function choose() { leave(function () { part = i + 1; paintTexts(); paintTabs(); paintRead(); paintFoot(); }); }
+      b.addEventListener('click', function () { if (!String(window.getSelection()) && part !== i + 1) choose(); });
+      b.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
       b.setAttribute('aria-pressed', String(part === i + 1));
       if (d) b.append(document.createTextNode(d.start + d.middle + (d.end ? ' ' : '')), el('span', 'links', d.end.trim()));
       else b.append('This day is missing from the Sheet.');
@@ -227,7 +248,7 @@ button:disabled { opacity: .5; cursor: default; }
     $('tabs').replaceChildren.apply($('tabs'), ['The bill'].concat(DAYS, now.changes.length ? ['What changed (' + now.changes.length + ')'] : []).map(function (name, i) {
       var b = button('', name, function () {
         leave(function () {
-          part = i; paintTexts(); paintTabs(); paintRead();
+          part = i; paintTexts(); paintTabs(); paintRead(); paintFoot();
           if (i && i < 6) $('texts').querySelectorAll('.bubble')[i - 1].scrollIntoView({ block: 'nearest' });
           $('tabs').children[i].focus();
         });
@@ -259,8 +280,7 @@ button:disabled { opacity: .5; cursor: default; }
   function paintRead() {
     var d = part ? now.days[part - 1] : null, out = [];
     if (part === 6) return paintChanges();
-    if (editing) return paintEdit(d);
-    if (!part || d) out.push(button('small top', 'Fix the wording', function () { editing = true; paintRead(); paintFoot(); say(''); }));
+    if (editing === true) return paintEdit(d);
     if (!part) {
       [['What it does', now.summary], ['Who it affects', now.affects], ['Who filed it', now.author], ['Where it stands', now.status],
         ['Bills with the same idea', now.matches.join(', ')]].forEach(function (x) { if (x[1]) out.push(el('h3', '', x[0]), el('p', '', x[1])); });
@@ -279,20 +299,70 @@ button:disabled { opacity: .5; cursor: default; }
       s.style.marginTop = '16px';
       out.push(s);
     } else out.push(el('p', '', 'This day is missing from the Sheet.'));
-    $('read').replaceChildren.apply($('read'), out);
+    putRead(out, !part || d);
+  }
+
+  // Every tab gets the same tools on top and her suggestions at the end.
+  function putRead(out, fixable) {
+    var tools = el('div');
+    tools.id = 'tools';
+    if (!editing) {
+      var ask = button('small', 'Suggest a change', function () { editing = 'suggest'; paintRead(); paintFoot(); say(''); $('f-suggest').focus(); });
+      tools.append(ask);
+      if (fixable) tools.append(button('small', 'Fix the wording', function () { editing = true; paintRead(); paintFoot(); say(''); }));
+    }
+    $('read').replaceChildren.apply($('read'), (editing === 'suggest' ? [suggestBox()] : [tools]).concat(out, now.suggestions.length ? [mySuggestions()] : []));
     $('read').scrollTop = 0;
+  }
+
+  function suggestBox() {
+    var box = el('div'), l = el('label', '', 'What should Claude change?'), t = el('textarea'), row = el('div', 'row'), about = picked;
+    box.id = 'box'; t.id = 'f-suggest'; l.htmlFor = t.id; t.rows = 4; t.maxLength = 2000;
+    box.append(l);
+    if (about) box.append(el('blockquote', '', about));
+    box.append(t, el('p', 'hint', about ? 'This will go with the words you highlighted.' : 'Tip: highlight words first, and they come along with your suggestion.'));
+    row.append(button('big', 'Send', function () {
+      if (busy) return;
+      if (!t.value.trim()) { say('Write your suggestion first.', true); return; }
+      say('Sending.');
+      call('reviewSuggest', [now.key, part, about, t.value], function (r) {
+        if (r.problem) { say(r.problem, true); return; }
+        now.suggestions = r.suggestions; editing = false; picked = ''; paint();
+        say('Saved. When you finish, tell Claude in your chat to check your suggestions.');
+      });
+    }), button('small', 'Cancel', function () { editing = false; picked = ''; paintRead(); paintFoot(); say(''); }));
+    box.append(row);
+    return box;
+  }
+
+  function mySuggestions() {
+    var box = el('section');
+    box.id = 'mine';
+    box.append(el('h3', '', 'Your suggestions on ' + now.id));
+    now.suggestions.forEach(function (s) {
+      var one = el('div', 'mine');
+      one.append(el('p', 'hint', s.part + (s.answered ? '' : ', waiting on Claude')));
+      if (s.about) one.append(el('blockquote', '', s.about));
+      one.append(el('p', '', s.text));
+      if (s.answered) one.append(el('p', 'reply', 'Claude: ' + s.reply));
+      else one.append(button('small', 'Take it back', function () {
+        if (busy) return;
+        call('reviewUnsuggest', [now.key, s.id], function (r) { if (r.problem) { say(r.problem, true); return; } now.suggestions = r.suggestions; paint(); say('Taken back.'); });
+      }));
+      box.append(one);
+    });
+    return box;
   }
 
   function paintChanges() {
     var names = { title: 'Title', summary: 'What it does', affects: 'Who it affects' };
-    $('read').replaceChildren.apply($('read'), now.changes.map(function (c) {
+    putRead(now.changes.map(function (c) {
       var box = el('div', 'change');
       box.append(el('h3', '', names[c.day] || DAYS[c.day - 1] + (c.field === 'body' ? ', the text' : ', the longer lesson')));
       [['was', 'Before', c.was], ['now', 'Now', c.now]].forEach(function (x) { if (x[2]) { var p = el('div', x[0]); p.append(el('b', '', x[1]), x[2]); box.append(p); } });
       if (c.bill) box.append(el('p', 'why', 'The bill says: ' + c.bill));
       return box;
-    }));
-    $('read').scrollTop = 0;
+    }), false);
   }
 
   function paintEdit(d) {
@@ -342,9 +412,10 @@ button:disabled { opacity: .5; cursor: default; }
     $('read').querySelector('textarea').focus();
   }
 
+  // A card that comes back from a change leaves out what the change could not touch.
   function swap(card) {
-    data.bills = data.bills.map(function (b) { return b.key === card.key ? card : b; });
-    if (now.key === card.key) now = card;
+    data.bills = data.bills.map(function (b) { return b.key !== card.key ? b : Object.assign({ changes: b.changes, newer: b.newer, suggestions: b.suggestions }, card); });
+    if (now.key === card.key) now = data.bills.filter(function (b) { return b.key === card.key; })[0];
   }
 
   function paintFoot() {
@@ -352,9 +423,9 @@ button:disabled { opacity: .5; cursor: default; }
     $('approve').hidden = now.approved;
     $('undo').hidden = !now.approved;
     $('skip').textContent = now.approved ? 'Next one to review' : 'Skip for now';
-    $('approve').disabled = busy || editing || now.wrong.length > 0;
-    $('newest').disabled = $('undo').disabled = $('skip').disabled = busy || editing;
-    $('back').disabled = busy || editing || !trail.length;
+    $('approve').disabled = busy || Boolean(editing) || now.wrong.length > 0;
+    $('newest').disabled = $('undo').disabled = $('skip').disabled = busy || Boolean(editing);
+    $('back').disabled = busy || Boolean(editing) || !trail.length;
     var save = $('read').querySelector('.row .big');
     if (save) save.disabled = busy;
   }
@@ -363,6 +434,7 @@ button:disabled { opacity: .5; cursor: default; }
 
   $('approve').addEventListener('click', function () {
     var was = now;
+    if (open_(was) && !window.confirm('You have a suggestion on ' + was.id + " that Claude hasn't answered yet. Approve it as it is?")) return;
     say('Approving ' + was.id + '.');
     call('reviewApprove', [was.key, was.stamp], function (r) {
       if (r.card) swap(r.card);
@@ -391,6 +463,14 @@ button:disabled { opacity: .5; cursor: default; }
   $('back').addEventListener('click', function () {
     var key = trail.pop(), b = data.bills.filter(function (x) { return x.key === key; })[0];
     if (b) { say(''); open(b, true); }
+  });
+
+  // Remembered as she highlights, because pressing a button can clear it.
+  document.addEventListener('selectionchange', function () {
+    if (editing) return;
+    var s = window.getSelection(), text = String(s).trim(), from = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement);
+    if (text && from && from.closest('#read, #texts, #head')) picked = text.slice(0, 500);
+    else if (from && !from.closest('#tools')) picked = '';
   });
 
   function load() {

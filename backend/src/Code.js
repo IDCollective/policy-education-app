@@ -1572,10 +1572,32 @@ function menuTestSignup() {
 // ---------- bill menu ----------
 
 function menuAddBills() {
-  var message = typeof BILL_SEED === 'undefined' || !BILL_SEED.length
-    ? 'There are no bills to add. Paste the newest Bills.gs into the script first.'
-    : withLock_(function () { return addBills_(BILL_SEED); });
-  SpreadsheetApp.getUi().alert(typeof message === 'string' ? message : 'The Sheet is busy. Try again in a minute.');
+  var newest = newestBills_();
+  var message = !newest.list.length
+    ? 'The bills could not be loaded (' + newest.problem + '). Try again in a few minutes.'
+    : withLock_(function () { return addBills_(newest.list); });
+  if (typeof message !== 'string') message = 'The Sheet is busy. Try again in a minute.';
+  else if (newest.list.length && newest.problem) message += '\n\nThe newest copy could not be reached (' + newest.problem + '), so this used the copy saved in the script.';
+  SpreadsheetApp.getUi().alert(message);
+}
+
+// The bills as they stand in the project's own repository, so new wording never has to be pasted.
+// They are checked first, and everything new still waits for approval. The pasted copy is the spare.
+var BILLS_URL = 'https://raw.githubusercontent.com/IDCollective/policy-education-app/main/backend/bills/bills.json';
+function newestBills_() {
+  var problem = '';
+  try {
+    var response = UrlFetchApp.fetch(BILLS_URL, { muteHttpExceptions: true });
+    if (response.getResponseCode() === 200) {
+      var list = JSON.parse(response.getContentText());
+      var wrong = checkBillSeed(list);
+      if (list.length && !wrong.length) return { list: list, problem: '' };
+      problem = wrong[0] || 'the list is empty';
+    } else problem = 'error ' + response.getResponseCode();
+  } catch (err) {
+    problem = 'no connection';
+  }
+  return { list: typeof BILL_SEED === 'undefined' ? [] : BILL_SEED, problem: problem };
 }
 
 // Call with the lock held. Approved words are replaced only by a newer text_version.
@@ -1618,9 +1640,11 @@ function addBills_(seed) {
   // Texts are written before the bill rows, so a run that stops halfway is finished by the next one.
   if (newTexts.length) appendRows_(texts.table, newTexts);
   if (newBills.length) appendRows_(bills.table, newBills);
+  var answered = saveReplies_(ss, seed);
   forgetBills_();
   return 'Added ' + added + ' new bill(s). Updated words on ' + replaced + '. Left ' + kept + ' as they were, apart from priority and matching bills.\n\n' +
     (yours.length ? 'These have newer words, and were left alone because you changed the wording yourself: ' + yours.join(', ') + '.\n\n' : '') +
+    (answered ? 'Suggestions of yours with a new answer: ' + answered + '.\n\n' : '') +
     'New and updated bills need review. Choose AI Policy, then Review the bills.';
 }
 

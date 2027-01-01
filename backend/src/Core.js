@@ -96,7 +96,8 @@ var TABS = [
   { name: 'Invites', headers: ['invite_id', 'kind', 'date', 'time', 'body', 'approval', 'approved_at', 'note'] },
   { name: 'Sends', headers: ['person_id', 'bill_id', 'kind', 'status', 'at'] },
   { name: 'Actions', headers: ['report_id', 'bill_id', 'action', 'note', 'at'] },
-  { name: 'Reports', headers: ['report_id', 'about', 'kind', 'what_they_said', 'email', 'at', 'status', 'note'] }
+  { name: 'Reports', headers: ['report_id', 'about', 'kind', 'what_they_said', 'email', 'at', 'status', 'note'] },
+  { name: 'Suggestions', headers: ['suggestion_id', 'bill_id', 'part', 'about_words', 'suggestion', 'at', 'status', 'reply'] }
 ];
 
 // Columns kept as plain text so the Sheet cannot turn them into dates, numbers or formulas.
@@ -106,7 +107,7 @@ var TEXT_COLUMNS = ['person_id', 'first_name', 'last_initial', 'phone_e164', 'em
   'calendar_invite_id', 'going_with', 'text_id', 'direction', 'body', 'twilio_sid', 'key', 'value', 'where', 'what_happened',
   'bill_id', 'topic', 'title_plain', 'summary_plain', 'who_it_affects_plain', 'author_plain', 'status_plain', 'bill_url',
   'video', 'video_url', 'starts_later', 'added_by', 'history_url', 'text_version', 'approval', 'note', 'kind', 'source_url', 'source_excerpt', 'lesson_headline', 'lesson_body',
-  'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'texts', 'bills', 'invite_id', 'report_id', 'action', 'about', 'what_they_said'];
+  'bill_words', 'bill_words_where', 'plain_words', 'chamber', 'committee', 'time', 'place', 'testimony', 'notice_url', 'comment_url', 'texts', 'bills', 'invite_id', 'report_id', 'action', 'about', 'what_they_said', 'suggestion_id', 'part', 'about_words', 'suggestion', 'reply'];
 
 var SETTINGS_DEFAULTS = [
   ['texts_live', 'no', 'yes sends real text messages through Twilio'],

@@ -63,3 +63,29 @@ test('she can trade her own wording for the newest, and sees what changed', () =
   assert.deepEqual([now.title, now.newer, now.changes.length, now.approved], ['Newer', false, 1, false]);
   assert.ok(tab(fakes, 'BillTexts').filter((r) => r.bill_id === 'HB 9001').every((r) => r.approval === 'needs review' && !r.note));
 });
+
+test('a suggestion is saved for Claude, can be taken back, and the answer comes with the new wording', () => {
+  const { fakes, app, card } = start();
+  const send = (...a) => JSON.parse(app.reviewSuggest(...a));
+  fakes.ss.sheets.splice(fakes.ss.sheets.findIndex((s) => s.name === 'Suggestions'), 1);
+  assert.deepEqual(card().suggestions, []);
+  assert.ok(send('HB9001', 2, '', '  ').problem && send('HB9001', 2, '', 'x'.repeat(2001)).problem && send('HB1', 2, '', 'hi').problem);
+  const first = send('HB9001', 2, ' the  words ', '=IMPORTXML("x")').suggestions;
+  assert.deepEqual([first.length, first[0].part, first[0].about, first[0].answered], [1, 'Tuesday', 'the words', false]);
+  assert.equal(tab(fakes, 'Suggestions')[0].suggestion.replace(/^'/, ''), '=IMPORTXML("x")');
+  const both = send('HB9001', 99, '', 'Second').suggestions;
+  assert.deepEqual([both.length, both[1].part, card().suggestions.length, card('SB9003').suggestions.length], [2, 'The bill', 2, 0]);
+  assert.equal(JSON.parse(app.reviewUnsuggest('HB9001', both[1].id)).suggestions.length, 1);
+  app.reviewApprove('HB9001', card().stamp);
+  const newest = sampleBills();
+  Object.assign(newest[0], { text_version: '2', title_plain: 'Newer', replies: { [both[0].id]: 'Done.', gone: 'x' } });
+  fakes.newestBills = newest;
+  app.menuAddBills();
+  assert.match(fakes.alerts.at(-1), /with a new answer: 1/);
+  const now = card();
+  assert.deepEqual([now.title, now.approved, now.suggestions[0].answered, now.suggestions[0].reply], ['Newer', false, true, 'Done.']);
+  // An answered one stays, and the same answer is not written twice.
+  assert.equal(JSON.parse(app.reviewUnsuggest('HB9001', both[0].id)).suggestions.length, 1);
+  app.menuAddBills();
+  assert.doesNotMatch(fakes.alerts.at(-1), /new answer/);
+});

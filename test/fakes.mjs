@@ -306,6 +306,10 @@ export function createFakes({ now } = {}) {
           if (page === 0) throw new Error('Timed out');
           return { getResponseCode: () => (typeof page === 'number' ? page : 200), getContentText: () => (typeof page === 'number' ? '' : page) };
         }
+        if (url.startsWith('https://raw.githubusercontent.com/')) {
+          const list = state.newestBills;
+          return { getResponseCode: () => (list === undefined ? 404 : 200), getContentText: () => (typeof list === 'string' ? list : JSON.stringify(list)) };
+        }
         state.fetches.push({ url, options, locked, flushed: !ss.dirty, at: clock.now() });
         if (clock.at !== null) clock.at += state.fetchTakesMs;
         if (state.onFetch) state.onFetch(options.payload);

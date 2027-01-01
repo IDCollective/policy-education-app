@@ -45,6 +45,27 @@ try:
         assert page.locator('#read li').count() == 2 and 'set up' in page.locator('.bubble').first.inner_text()
         page.click('#tabs button >> nth=0'); page.click('text="Fix the wording"'); page.fill('#f-title', 'A new title'); page.click('#read .big'); said('Saved'); assert page.inner_text('#title') == 'A new title' and bill(first)['title_plain'] == 'A new title'
         page.click('text="Fix the wording"'); page.fill('#f-title', 'zzz'); page.click('#read .row .small'); assert page.inner_text('#title') == 'A new title'
+        # Suggest a change, with the highlighted words along. The bill then waits out of the queue.
+        page.click('#tabs button >> nth=2'); page.locator('.bubble').nth(1).evaluate("n => { const r = document.createRange(); r.setStart(n.firstChild, 0); r.setEnd(n.firstChild, 27); getSelection().removeAllRanges(); getSelection().addRange(r); }")
+        page.wait_for_timeout(100); page.click('text="Suggest a change"'); assert page.inner_text('#box blockquote') == 'Intentional Data Collective' and page.is_disabled('#approve')
+        page.click('#box .big'); said('Write your suggestion first'); page.fill('#f-suggest', 'Say what it does first.\nThen the rest.'); page.screenshot(path=str(ROOT / 'test/shots/review-5.png'))
+        page.click('#box .big'); said('tell Claude in your chat'); s = state()['Suggestions'][0]
+        assert (s['bill_id'], s['part'], s['about_words'], s['status']) == (first, 'Tuesday', 'Intentional Data Collective', 'open') and 'Then the rest.' in s['suggestion']
+        assert page.inner_text('#state') == 'Waiting on your suggestion' and 'Say what it does first' in page.inner_text('#mine') and '1 bill is waiting' in page.inner_text('.cat >> nth=1')
+        page.screenshot(path=str(ROOT / 'test/shots/review-6.png'))
+        page.click('text="Suggest a change"'); assert page.locator('#box blockquote').count() == 0; page.fill('#f-suggest', 'Another'); page.click('#box .big'); said('Saved'); page.wait_for_function('document.querySelectorAll(".mine").length === 2')
+        page.click('.mine >> nth=1 >> text="Take it back"'); said('Taken back'); assert len(state()['Suggestions']) == 1
+        page.click('text="Suggest a change"'); page.click('#box .small'); assert page.locator('#box').count() == 0
+        page.click('.cat >> nth=1'); assert page.inner_text('#no') == first
+        page.click('.cat >> nth=0'); assert page.inner_text('#no') != first, 'a waiting bill is not next'
+        page.click('#back')
+        # Approving it anyway asks first.
+        asked = []; page.once('dialog', lambda d: (asked.append(d.message), d.dismiss())); page.click('#approve'); assert "hasn't answered" in asked[0] and bill(first)['approval'] == 'needs review'
+        # Once answered, the reply shows under the suggestion and the bill is back in the queue.
+        urllib.request.urlopen(URL + 'answer'); answered = b.new_page(viewport={'width': 1180, 'height': 700}); answered.goto(URL); answered.wait_for_selector('#main:not([hidden])')
+        assert answered.inner_text('#no') == first and 'Claude: Done.' in answered.inner_text('#mine') and answered.inner_text('#state') == 'Needs your review' and answered.is_visible('#newer')
+        answered.click('.bubble >> nth=1'); answered.locator('#mine').scroll_into_view_if_needed(); answered.screenshot(path=str(ROOT / 'test/shots/review-7.png')); answered.close()
+        page.goto(URL); page.wait_for_selector('#main:not([hidden])')
         # Approve and next, then take it back.
         page.click('#approve'); said(first + ' is approved'); second = page.inner_text('#no')
         assert second != first and bill(first)['approval'] == 'approved' and all(t['approval'] == 'approved' for t in state()['BillTexts'] if t['bill_id'] == first) and '1 of 69 approved' in page.inner_text('#all')

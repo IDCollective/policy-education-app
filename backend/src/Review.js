@@ -10,11 +10,12 @@ function menuReview() {
 // Everything goes to the window as text, because a date or a blank can get lost on the way.
 function reviewLoad() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var loaded = loadReview_(ss);
+  var loaded = loadReview_(ss), newest = Object.create(null), suggestions = readSuggestions_(ss);
+  newestBills_().list.forEach(function (x) { newest[billKey(x.bill_id)] = x; });
   return JSON.stringify({
     topics: TOPICS.map(function (t) { return { id: t.id, label: t.label }; }),
     perTopic: BILLS_PER_TOPIC, textLimit: LESSON_LIMIT, limits: LESSON_LIMITS,
-    bills: loaded.bills.list.slice().sort(byPriority).map(function (b) { return reviewCard_(reviewBill_(ss, b.key, loaded)); })
+    bills: loaded.bills.list.slice().sort(byPriority).map(function (b) { return Object.assign(reviewCard_(reviewBill_(ss, b.key, loaded), newest[b.key] || null), { suggestions: suggestions[b.key] || [] }); })
   });
 }
 
@@ -37,14 +38,12 @@ function splitText_(t, bill, siteUrl) {
   return { start: start, middle: t.body.slice(start.length, at), end: t.body.slice(at) };
 }
 
-function reviewCard_(shown) {
-  var b = shown.bill, seed = seedFor_(b.key);
-  return {
+// With the newest words in hand, the card also says what changed. Without them, the window keeps what it already had.
+function reviewCard_(shown, seed) {
+  var b = shown.bill;
+  var card = {
     key: b.key, id: billIdText(b.id), topics: b.topics, title: b.title, summary: b.summary, affects: b.affects, author: b.author, status: b.status,
     url: b.url, historyUrl: b.historyUrl, matches: b.matches, approved: b.approved && !b.hold, hold: b.hold, wrong: shown.wrong, stamp: wordStamp_(shown.words),
-    // Newer words are waiting, and hers were left alone because she changed them.
-    newer: Boolean(seed && newerVersion(seed.text_version, b.version)),
-    changes: seed && seed.text_version === b.version && seed.changes || [],
     days: TEXT_KINDS.map(function (kind) {
       var t = shown.texts.map[b.key + '|' + kind];
       if (!t) return null;
@@ -55,17 +54,17 @@ function reviewCard_(shown) {
       };
     })
   };
-}
-
-function seedFor_(key) {
-  if (typeof BILL_SEED === 'undefined') return null;
-  return BILL_SEED.filter(function (x) { return billKey(x.bill_id) === key; })[0] || null;
+  if (seed === undefined) return card;
+  // Newer words are waiting, and hers were left alone because she changed them.
+  card.newer = Boolean(seed && newerVersion(seed.text_version, b.version));
+  card.changes = seed && seed.text_version === b.version && seed.changes || [];
+  return card;
 }
 
 // Gives up her own wording on one bill and takes the newest, which then needs her review.
 function reviewUseNewest(key, stamp) {
+  var seed = newestBills_().list.filter(function (x) { return billKey(x.bill_id) === key; })[0] || null;
   return changeBill_(key, stamp, function (shown) {
-    var seed = seedFor_(key);
     if (!seed || !newerVersion(seed.text_version, shown.bill.version)) return 'There is no newer wording for this bill.';
     shown.bill.rows.forEach(function (r) { writeCells_(shown.bills.table, r.row, [{ note: '' }]); });
     TEXT_KINDS.forEach(function (kind) {
@@ -74,11 +73,11 @@ function reviewUseNewest(key, stamp) {
     });
     addBills_([seed]);
     return '';
-  });
+  }, seed);
 }
 
 // Runs one change with the lock held, and sends back the bill as it now stands.
-function changeBill_(key, stamp, change) {
+function changeBill_(key, stamp, change, seed) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var answer = withLock_(function () {
     var shown = reviewBill_(ss, key);
@@ -87,7 +86,7 @@ function changeBill_(key, stamp, change) {
     var problem = change(shown, ss);
     if (problem) return { problem: problem };
     SpreadsheetApp.flush();
-    return { card: reviewCard_(reviewBill_(ss, key)) };
+    return { card: reviewCard_(reviewBill_(ss, key), seed) };
   });
   return JSON.stringify(answer && answer.ok === false ? { problem: 'The Sheet is busy. Try again in a minute.' } : answer);
 }
@@ -144,4 +143,78 @@ function reviewSave(key, part, fields, stamp) {
 
 function oneLine_(v) {
   return plainMarks_(v).replace(/\s+/g, ' ');
+}
+
+// ---------- suggestions to Claude ----------
+
+var SUGGESTION_LIMIT = 2000;
+var SUGGESTION_PARTS = ['The bill', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'What changed'];
+
+// Made the first time it is needed, so there is no setup step for it.
+function suggestionsTable_(ss) {
+  if (!ss.getSheetByName('Suggestions')) setupTab_(ss, TABS.filter(function (t) { return t.name === 'Suggestions'; })[0]);
+  return readTable_(ss, 'Suggestions', ['suggestion_id', 'bill_id', 'part', 'about_words', 'suggestion', 'at', 'status', 'reply']);
+}
+
+// By bill, oldest first.
+function readSuggestions_(ss) {
+  var out = Object.create(null);
+  if (!ss.getSheetByName('Suggestions')) return out;
+  var t = suggestionsTable_(ss);
+  t.rows.forEach(function (r) {
+    var key = billKey(t.get(r, 'bill_id'));
+    if (!key) return;
+    (out[key] = out[key] || []).push({
+      id: cellText_(t, r, 'suggestion_id'), part: cellText_(t, r, 'part'), about: cellText_(t, r, 'about_words'), text: cellText_(t, r, 'suggestion'),
+      answered: cellText_(t, r, 'status').toLowerCase() === 'answered', reply: cellText_(t, r, 'reply')
+    });
+  });
+  return out;
+}
+
+function reviewSuggest(key, part, about, text) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var words = plainMarks_(text);
+  if (!words) return JSON.stringify({ problem: 'Write your suggestion first.' });
+  if (words.length > SUGGESTION_LIMIT) return JSON.stringify({ problem: 'That is ' + (words.length - SUGGESTION_LIMIT) + ' characters too long.' });
+  return suggestionAnswer_(ss, key, withLock_(function () {
+    var bill = readBills_(ss).byKey[key];
+    if (!bill) return { problem: 'There is no row for this bill on the Bills tab.' };
+    appendRows_(suggestionsTable_(ss), [{
+      suggestion_id: Utilities.getUuid(), bill_id: billIdText(bill.id), part: SUGGESTION_PARTS[part] || SUGGESTION_PARTS[0],
+      about_words: oneLine_(about).slice(0, 500), suggestion: words, at: new Date(), status: 'open', reply: ''
+    }]);
+    return {};
+  }));
+}
+
+// Only one that has not been answered yet can be taken back.
+function reviewUnsuggest(key, id) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  return suggestionAnswer_(ss, key, withLock_(function () {
+    var t = suggestionsTable_(ss);
+    deleteRows_(t, t.rows.filter(function (r) { return cellText_(t, r, 'suggestion_id') === id && cellText_(t, r, 'status').toLowerCase() === 'open'; }));
+    return {};
+  }));
+}
+
+function suggestionAnswer_(ss, key, answer) {
+  if (answer && answer.ok === false) answer = { problem: 'The Sheet is busy. Try again in a minute.' };
+  if (!answer.problem) answer.suggestions = readSuggestions_(ss)[key] || [];
+  return JSON.stringify(answer);
+}
+
+// Answers travel with the bills: "replies" on a bill holds what was done, by suggestion id. Call with the lock held.
+function saveReplies_(ss, seed) {
+  var replies = Object.create(null), count = 0;
+  seed.forEach(function (bill) { Object.keys(bill.replies || {}).forEach(function (id) { replies[id] = String(bill.replies[id]); }); });
+  if (!Object.keys(replies).length || !ss.getSheetByName('Suggestions')) return 0;
+  var t = suggestionsTable_(ss);
+  t.rows.forEach(function (r) {
+    var reply = replies[cellText_(t, r, 'suggestion_id')];
+    if (!reply || cellText_(t, r, 'status').toLowerCase() === 'answered') return;
+    writeCells_(t, r.row, [{ status: 'answered', reply: reply }]);
+    count++;
+  });
+  return count;
 }

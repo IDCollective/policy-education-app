@@ -545,10 +545,22 @@ test('bills.json is checked, and Code.gs works with or without Bills.gs', () => 
 
   const { fakes, app } = start({ bills: [] });
   app.menuAddBills();
-  assert.match(fakes.alerts.at(-1), /no bills to add/);
+  assert.match(fakes.alerts.at(-1), /could not be loaded \(error 404\)/);
   vm.runInContext(buildBills(sampleBills()), app);
   app.menuAddBills();
-  assert.match(fakes.alerts.at(-1), /Added 7 new/);
+  assert.match(fakes.alerts.at(-1), /Added 7 new[^]*used the copy saved in the script/);
+
+  // The newest copy wins over the pasted one, and a copy that fails the checks is never used.
+  fakes.newestBills = sampleBills().map((b) => ({ ...b, text_version: '2', title_plain: 'Newest' }));
+  app.menuAddBills();
+  assert.match(fakes.alerts.at(-1), /Updated words on 7/);
+  assert.doesNotMatch(fakes.alerts.at(-1), /copy saved/);
+  for (const bad of ['{not json', [], [{ ...sampleBills()[0], text_version: '3', bill_url: 'https://example.com' }]]) {
+    fakes.newestBills = bad;
+    app.menuAddBills();
+    assert.match(fakes.alerts.at(-1), /used the copy saved/);
+    assert.ok(tab(fakes, 'Bills').every((r) => r.title_plain === 'Newest' && r.approval === 'needs review'));
+  }
 });
 
 test('the dev server has sample bills to look at', async () => {
